@@ -132,6 +132,7 @@ class XrayCoreManager @Inject constructor() {
                 val t0 = System.currentTimeMillis()
                 java.net.Socket().use { s ->
                     s.connect(java.net.InetSocketAddress("127.0.0.1", socksPort), 3000)
+                    val tSocks = System.currentTimeMillis()
                     s.soTimeout = 9000
                     val ins = s.getInputStream()
                     // DESKTOP ping fix — ROOT CAUSE 3: the old reader took ONE
@@ -169,6 +170,28 @@ class XrayCoreManager @Inject constructor() {
                     if (!readN(head, 4)) { lastProbeReason = "no CONNECT reply"; return -1L }
                     if (head[0] != 0x05.toByte()) { lastProbeReason = "reply ver 0x" + Integer.toHexString(head[0].toInt()); return -1L }
                     if (head[1] != 0x00.toByte()) { lastProbeReason = "relay CONNECT status 0x" + Integer.toHexString(head[1].toInt()); return -1L }
+                    // PATCH 050 (2026-12-11): consume the REST of the SOCKS5
+                    // reply - BND.ADDR/BND.PORT (6 bytes IPv4, 1+len+2 domain,
+                    // 18 IPv6). Leftover bytes sat in the stream buffer and
+                    // the TLS handshake then read them as a ServerHello ->
+                    // "Unsupported or unrecognized SSL message" on EVERY
+                    // tls=true probe (plain-80 never noticed the junk). This
+                    // is why patch 048's TLS-first path always failed.
+                    fun readTail(extra: Int): Boolean {
+                        val rest = ByteArray(extra)
+                        return readN(rest, extra)
+                    }
+                    when (head[3]) {
+                        0x01.toByte() -> if (!readTail(6)) { lastProbeReason = "no SOCKS reply tail (v4)"; return -1L }
+                        0x03.toByte() -> {
+                            val lb = ByteArray(1)
+                            if (!readN(lb, 1)) { lastProbeReason = "no SOCKS reply tail (dom len)"; return -1L }
+                            val n = lb[0].toInt() and 0xFF
+                            if (!readTail(n + 2)) { lastProbeReason = "no SOCKS reply tail (dom)"; return -1L }
+                        }
+                        0x04.toByte() -> if (!readTail(18)) { lastProbeReason = "no SOCKS reply tail (v6)"; return -1L }
+                    }
+                    val tReply = System.currentTimeMillis()
                     // DESKTOP ping fix — ROOT CAUSE 4: xray replies SOCKS success
                     // IMMEDIATELY (before dialing the remote server), so timing
                     // up to the CONNECT reply measured only the LOCAL hop ->
@@ -186,35 +209,62 @@ class XrayCoreManager @Inject constructor() {
                         factory.createSocket(s, host, 443, false) as javax.net.ssl.SSLSocket
                     else s
                     if (tls) (ssl as javax.net.ssl.SSLSocket).startHandshake()
+                    val tTls = System.currentTimeMillis()
                     val tout = ssl.getOutputStream()
                     val tin = ssl.getInputStream()
-                    // DESKTOP ping fix (user: numbers >1100) — ROOT CAUSE:
-                    // xray dials the REMOTE server lazily, on the first byte
-                    // we send. So even with t0 after TLS, the first HTTP
-                    // round also paid the whole tunnel dial. v2rayNG answer:
-                    // TWO rounds on the same tunnel — round 1 warms it up
-                    // (pays the lazy dial), round 2 rides the warm tunnel.
-                    // Report min(r1, r2); a slow r1 (>2s) is reported as-is
-                    // instead of risking a second round past the wall cap.
-                    // 043-revert: ONE plain-HTTP round on port 80. No TLS
-                    // handshake (timed out on slow relays), no warm-up round
-                    // (doubled the wall time and still timed out via r2
-                    // exceptions).
+                    // PATCH 051 (2026-12-11): two rounds on ONE TLS session,
+                    // report min - v2rayN parity (pooled HttpClient, two GETs,
+                    // min). Field data from patch 050: round 1 pays the lazy
+                    // dial + full TLS handshake (tlsDial 1100-4400 ms); round
+                    // 2 rides the established session at ~pure tunnel RTT
+                    // (160-926 ms) - exactly Android's 125-721 range. The
+                    // failed patch 046 did keep-alive on plain-80; the resets
+                    // came from that flaky path, not from keep-alive itself.
+                    // generate_204 has an empty body, so the session is idle
+                    // again after the header block.
+                    fun readHeaderBlock(): Boolean {
+                        val one = ByteArray(1)
+                        var state = 0
+                        while (true) {
+                            val n = tin.read(one)
+                            if (n < 0) return false
+                            val c = one[0].toInt()
+                            state = when {
+                                state == 0 && c == '\r'.code -> 1
+                                state == 1 && c == '\n'.code -> 2
+                                state == 2 && c == '\r'.code -> 3
+                                state == 3 && c == '\n'.code -> -1
+                                c == '\r'.code -> 1
+                                else -> 0
+                            }
+                            if (state == -1) return true
+                        }
+                    }
+                    val connHeader = if (tls) "keep-alive" else "close"
                     val req = ("GET /generate_204 HTTP/1.1\r\n" +
                         "Host: $host\r\n" +
                         "User-Agent: kuva-test/1.0\r\n" +
-                        "Connection: close\r\n\r\n").toByteArray()
+                        "Connection: $connHeader\r\n\r\n").toByteArray()
                     tout.write(req); tout.flush()
-                    val first = ByteArray(16)
-                    var got = 0
-                    while (got < 16) {
-                        val n = tin.read(first, got, 16 - got)
-                        if (n < 0) break
-                        got += n
+                    if (!readHeaderBlock()) { lastProbeReason = "tunnel accepted but no HTTP response"; return -1L }
+                    val r1 = System.currentTimeMillis() - t0
+                    var r2 = -1L
+                    if (tls) {
+                        r2 = runCatching {
+                            tout.write(req); tout.flush()
+                            val t2 = System.currentTimeMillis()
+                            if (!readHeaderBlock()) return@runCatching -1L
+                            System.currentTimeMillis() - t2
+                        }.getOrDefault(-1L)
                     }
-                    if (got == 0) { lastProbeReason = "tunnel accepted but no HTTP response"; return -1L }
                     if (tls) runCatching { ssl.close() }
-                    System.currentTimeMillis() - t0
+                    val ms = if (r2 in 1..4999) minOf(r1, r2) else r1
+                    // PATCH 052 (2026-12-11): diagnostic seg line ONLY on
+                    // failure - successful probes keep the console clean.
+                    if (ms !in 1..4999) {
+                        println("[KuvaXray] seg SLOW/ODD host=$host tls=$tls r1=${r1}ms r2=${r2}ms reported=$ms")
+                    }
+                    ms
                 }
             } finally {
                 runCatching { proc.destroyForcibly() }
@@ -266,6 +316,22 @@ class DesktopCoreController(private val handler: libv2ray.CoreCallbackHandler) :
 
     override fun startLoop(config: String, assets: Long): Long = try {
         val bin = EngineDirs.xrayBinary() ?: return -1L
+        // PATCH 071: cap xray_error.log BEFORE the core opens it. If it grew
+        // past 10MB, rotate to .old (previous .old deleted). Only runs before
+        // spawn so a live session's open file handle is never touched. The
+        // path is read from the config JSON (log.error), not hardcoded.
+        runCatching {
+            val errPath = org.json.JSONObject(config)
+                .optJSONObject("log")?.optString("error").orEmpty()
+            if (errPath.isNotEmpty()) {
+                val f = java.io.File(errPath)
+                if (f.isFile && f.length() > 10L * 1024 * 1024) {
+                    val old = java.io.File(f.parentFile, f.name + ".old")
+                    old.delete()
+                    if (f.renameTo(old)) println("[KUVA-DESKTOP][071] rotated ${f.name} -> ${old.name} (${"%.1f".format(old.length() / 1048576.0)} MB)")
+                }
+            }
+        }
         val cfg = File.createTempFile("kuva_live_", ".json").apply { writeText(config) }
         val p = ProcessBuilder(bin.absolutePath, "run", "-c", cfg.absolutePath)
             .redirectErrorStream(true).start()

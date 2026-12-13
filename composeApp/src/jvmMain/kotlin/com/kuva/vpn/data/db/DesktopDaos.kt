@@ -147,9 +147,22 @@ class DesktopProfileDao(private val db: KuvaSqlite) : ProfileDao {
 
     override suspend fun insertAll(profiles: List<ProfileEntity>): List<Long> = withContext(Dispatchers.IO) {
         val ids = mutableListOf<Long>()
-        db.conn.prepareStatement("INSERT OR REPLACE INTO profiles (id,$INSERT_ALL_COLUMNS) VALUES(?,$INSERT_ALL_PH)").use { ps ->
-            profiles.forEach { p ->
-                bind(ps, p, withId = true)
+        // PATCH 068: INSERT_ALL_PH already carries its own parentheses, so
+        // the old VALUES(?,$INSERT_ALL_PH) produced VALUES(?,(?,?,...)) -
+        // SQLite parsed the nested row-value as ONE value -> "2 values for
+        // 37 columns" on every batched import (the whole free-config search
+        // died at insert). Drop the leading paren instead of wrapping.
+        // PATCH 069b: search results carry id=0. INSERT OR REPLACE with an
+        // explicit id=0 REPLACED the same row on every insert - a 50-config
+        // batch left exactly ONE row (id=0, the last config). New rows omit
+        // the id column so SQLite autoincrement assigns a real id.
+        profiles.forEach { p ->
+            val sql = if (p.id == 0L)
+                "INSERT OR REPLACE INTO profiles ($INSERT_ALL_COLUMNS) VALUES$INSERT_ALL_PH"
+            else
+                "INSERT OR REPLACE INTO profiles (id,$INSERT_ALL_COLUMNS) VALUES(?," + INSERT_ALL_PH.substring(1)
+            db.conn.prepareStatement(sql).use { ps ->
+                bind(ps, p, withId = p.id != 0L)
                 ps.executeUpdate()
                 ps.generatedKeys.use { rs -> ids.add(if (rs.next()) rs.getLong(1) else 0L) }
             }

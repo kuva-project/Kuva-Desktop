@@ -38,25 +38,53 @@ class ConfigDiscoveryEngine @Inject constructor(
     // is running, fetches must ride the LOCAL SOCKS the live xray.exe
     // serves (10808). Two clients: direct (bootstrap, no tunnel) and
     // tunnel (SOCKS 10808). pickClient() checks tunnel liveness per fetch.
-    private val tunnelClient = OkHttpClient.Builder()
-        .proxy(java.net.Proxy(java.net.Proxy.Type.SOCKS,
-            java.net.InetSocketAddress("127.0.0.1", 10808)))
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    // PATCH 067: tunnel ports are NOT fixed at 10808. Plain-SOCKS sessions
+    // bind 10808, TUN sessions (patch 055+) bind 10838 socks-in and 10839
+    // http-in. The hard-coded 10808 probe failed during TUN, pickClient()
+    // fell back to DIRECT, raw.githubusercontent is firewalled and every
+    // source returned 0 configs. Probe all candidate ports per fetch.
+    private class TunnelPort(val port: Int, val type: java.net.Proxy.Type)
 
-    /** true when the live core's SOCKS 10808 accepts loopback connections. */
-    private fun tunnelAlive(): Boolean = runCatching {
-        java.net.Socket().use { s ->
-            s.connect(java.net.InetSocketAddress("127.0.0.1", 10808), 400)
-            true
+    private val tunnelPorts = listOf(
+        TunnelPort(10808, java.net.Proxy.Type.SOCKS),   // plain-SOCKS sessions
+        TunnelPort(10838, java.net.Proxy.Type.SOCKS),   // TUN socks-in (patch 055+)
+        TunnelPort(10839, java.net.Proxy.Type.HTTP),    // TUN http-in
+    )
+
+    @Volatile private var aliveTunnel: TunnelPort? = null
+
+    private val tunnelClients: Map<TunnelPort, OkHttpClient> =
+        tunnelPorts.associateWith { tp ->
+            OkHttpClient.Builder()
+                .proxy(java.net.Proxy(tp.type,
+                    java.net.InetSocketAddress("127.0.0.1", tp.port)))
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
         }
-    }.getOrDefault(false)
+
+    /** true when any local core port accepts loopback connections. */
+    private fun tunnelAlive(): Boolean {
+        for (tp in tunnelPorts) {
+            val ok = runCatching {
+                java.net.Socket().use { s ->
+                    s.connect(java.net.InetSocketAddress("127.0.0.1", tp.port), 400)
+                    true
+                }
+            }.getOrDefault(false)
+            if (ok) { aliveTunnel = tp; return true }
+        }
+        aliveTunnel = null
+        return false
+    }
 
     /** Tunnel client when the core is running, direct otherwise. */
-    private fun pickClient(): OkHttpClient =
-        if (tunnelAlive()) tunnelClient else client
+    private fun pickClient(): OkHttpClient {
+        if (!tunnelAlive()) return client
+        println("[KUVA-DESKTOP][067] discovery rides tunnel port ${aliveTunnel?.port}")
+        return aliveTunnel?.let { tunnelClients[it] } ?: client
+    }
 
     // patch 264: dead-server tombstone memory + randomized scan order
     private val rng = java.security.SecureRandom()
@@ -114,9 +142,22 @@ class ConfigDiscoveryEngine @Inject constructor(
             val raw = try {
                 source.fetch(pickClient())
             } catch (e: Exception) {
+                println("[KUVA-DESKTOP][067] tunnel fetch failed (${e.message}); retrying direct")
                 if (!tunnelAlive()) throw e
                 source.fetch(client)
             }.replace(Regex("&amp;", RegexOption.IGNORE_CASE), "&")
+            // PATCH 070a: several catalog sources (Au1rxx, ...) publish ONE
+            // base64 blob instead of plain links. A base64 body has no "://"
+            // so the line scan filtered it out and the source returned 0
+            // (Android decodes these; desktop never did). If the body carries
+            // no link scheme and its charset is pure base64, decode ONCE.
+            val looksBase64 = !raw.contains("://") &&
+                raw.length > 64 &&
+                raw.all { it.isWhitespace() || it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+            val rawLines: String = if (looksBase64) {
+                println("[KUVA-DESKTOP][070a] base64 body (${raw.length} chars) - decoding")
+                runCatching { String(java.util.Base64.getMimeDecoder().decode(raw)) }.getOrDefault(raw)
+            } else raw
             var scanned = 0
             // perSource counter: quota mode ignores the global cap so small
             // sources still deliver their share before the cap kicks in later
@@ -125,7 +166,7 @@ class ConfigDiscoveryEngine @Inject constructor(
             // patch 264: randomized scan order — every run starts at a random
             // offset into the source's pool, so repeated searches surface
             // different halves of large sources (AzadNet ~900, SoliSpirit ~880)
-            val lines = raw.lineSequence()
+            val lines = rawLines.lineSequence()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && it.contains("://") }
                 .toList()

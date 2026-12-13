@@ -133,6 +133,7 @@ class FreeConfigUseCase @Inject constructor(
     ) {
         if (_progress.value.running) return
         cancelRequested = false
+        println("[KUVA-DESKTOP][067b] search START: sources=${enabled?.size ?: -1} (-1 = all catalog)")
         _progress.value = DiscoveryProgress(
             running = true, phase = "search",
             // patch 268: the progress panel is per-tab now — search runs
@@ -228,8 +229,16 @@ class FreeConfigUseCase @Inject constructor(
             // ONE batched insert: a single Room transaction fires the list
             // Flow exactly once instead of once per row (scroll lag).
             val added = if (toAdd.isEmpty()) 0 else repo.upsertAll(toAdd)
+            println("[KUVA-DESKTOP][067] dedupe: unique=${uniq.size} twinsSkipped=${uniq.size - toAdd.size} imported=$added")
             _progress.value = _progress.value.copy(newImported = added)
 
+            // PATCH 067: the desktop UI shows no discovery report - print
+            // the per-source outcome to the console so an empty search is
+            // never silent (errors used to vanish inside progress.errors).
+            results.forEach { r ->
+                println("[KUVA-DESKTOP][067] ${r.source}: found=${r.found} valid=${r.valid} skippedDead=${r.skippedDead} err=${r.error ?: "-"}")
+            }
+            println("[KUVA-DESKTOP][067] search done: pool=${collected.size}")
             _progress.value = _progress.value.copy(
                 running = false, finished = true, cancelling = false,
                 valid = results.sumOf { it.valid },
@@ -237,6 +246,8 @@ class FreeConfigUseCase @Inject constructor(
             )
         } catch (e: Exception) {
             // total failure: repo untouched
+            println("[KUVA-DESKTOP][067b] search FAILED: ${e.message}")
+            e.printStackTrace()
             _progress.value = _progress.value.copy(
                 running = false, finished = true,
                 errors = listOf(e.message ?: "discovery failed"),

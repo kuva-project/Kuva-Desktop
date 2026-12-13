@@ -13,11 +13,14 @@ object XrayConfigBuilder {
 
     data class Options(
         val socksPort: Int,
+        // PATCH 055: xray-internal TUN (Happ parity) - null = TUN off (plain SOCKS build)
+        val tunDevice: String? = null,
+        val tunIp: String? = null,
         val httpPort: Int,
         val dnsServers: List<String>,
         val bypassLan: Boolean,
         val enableStats: Boolean = true,
-        val logLevel: String = "info",
+        val logLevel: String = "warning",   // PATCH 071: "info" grew xray_error.log to 440MB
         // when set, the core writes access/error logs to <logDir>/xray_*.log —
         // core log lines do NOT reach onEmitStatus (they go to stdout, which is
         // invisible on Android), so file logging is the only way to see dial
@@ -74,6 +77,11 @@ object XrayConfigBuilder {
                 // its own (working) resolver and connects over IPv4. Same behavior,
                 // now identical here. Routing rules are IP/port based, unaffected.
                 .put("routeOnly", false))
+        // PATCH 053-z: TLS/HTTP sniffing - routing sees the REAL SNI domain
+        // even when the client dialed a poisoned (fake national) IP.
+        socksIn.put("sniffing", JSONObject()
+            .put("enabled", true)
+            .put("destOverride", JSONArray(listOf("http", "tls"))))
         inbounds.put(socksIn)
         val httpIn = JSONObject()
             .put("tag", "http-in")
@@ -81,6 +89,9 @@ object XrayConfigBuilder {
             .put("port", opts.httpPort)
             .put("protocol", "http")
             .put("settings", JSONObject())
+        httpIn.put("sniffing", JSONObject()
+            .put("enabled", true)
+            .put("destOverride", JSONArray(listOf("http", "tls")))) // PATCH 053-z
         inbounds.put(httpIn)
         // NOTE: no api-in inbound. The stats API is unused (traffic numbers
         // come from the hev tunnel counters) and it bound socksPort+1, which
@@ -106,6 +117,32 @@ object XrayConfigBuilder {
                 .put("system", JSONObject()
                     .put("statsInboundUplink", true)
                     .put("statsInboundDownlink", true)))
+        }
+        // PATCH 054 (Happ-style): local DNS service on loopback:53. System DNS
+        // points here (DesktopTunManager 054); the built-in resolver (dns-out)
+        // answers, with upstreams tcp://1.1.1.1 / 8.8.8.8 riding the tunnel
+        // via the dns-module -> proxy rule. No UDP-through-SOCKS involved.
+        val dnsIn = JSONObject()
+            .put("tag", "dns-in")
+            .put("listen", "127.0.0.1")
+            .put("port", 53)
+            .put("protocol", "dokodemo-door")
+            .put("settings", JSONObject().put("address", "1.1.1.1").put("port", 53).put("network", "tcp,udp"))
+        inbounds.put(dnsIn)
+        // PATCH 055: xray's OWN tun inbound owns the adapter (Happ parity:
+        // "TUN now uses Xray TUN and runs on its own"). Validated with the
+        // real core 26.11.9: Configuration OK.
+        if (opts.tunDevice != null && opts.tunIp != null) {
+            inbounds.put(JSONObject()
+                .put("tag", "tun-in")
+                .put("protocol", "tun")
+                .put("settings", JSONObject()
+                    .put("name", opts.tunDevice)
+                    .put("gateway", JSONArray(listOf(opts.tunIp + "/24"))) // PATCH 055-d: xray tun field is gateway (address is ignored; without it Windows gives 169.254.x APIPA)
+                    .put("mtu", 1420))
+                .put("sniffing", JSONObject()
+                    .put("enabled", true)
+                    .put("destOverride", JSONArray(listOf("http", "tls", "quic")))))
         }
         root.put("inbounds", inbounds)
 
@@ -151,6 +188,27 @@ object XrayConfigBuilder {
                 .put("outboundTag", "api"))
         }
         // block ads port 80 quic optional — keep minimal & predictable
+        // PATCH 053-z: poisoned-domain escape. Shecan answers telegram/whatsapp
+        // domains with fake national IPs (10.10.34.x); the private-direct rule
+        // then sends them straight from Iran to the "national" service that
+        // never serves real accounts (Telegram web: page opens, then
+        // "Waiting for network..." forever). With sniffing ON (see inbounds)
+        // the real SNI is recovered even when the client dialed the fake IP,
+        // so these domains ride the tunnel BEFORE any direct rule.
+        rules.put(JSONObject()
+            .put("type", "field")
+            .put("domain", JSONArray(listOf(
+                "domain:telegram.org", "domain:t.me", "domain:telesco.pe",
+                "domain:cdn-telegram.org",
+                "domain:whatsapp.com", "domain:whatsapp.net", "domain:wa.me")))
+            .put("outboundTag", "proxy"))
+        // PATCH 054: local DNS queries -> built-in resolver. MUST precede the
+        // bypassLan private-CIDR rule, else 127.0.0.0/8 catches it direct and
+        // DNS dead-loops (the Happ issue #4 failure mode).
+        rules.put(JSONObject()
+            .put("type", "field")
+            .put("inboundTag", JSONArray(listOf("dns-in")))
+            .put("outboundTag", "dns-out"))
         if (opts.bypassLan) {
             rules.put(JSONObject()
                 .put("type", "field")
