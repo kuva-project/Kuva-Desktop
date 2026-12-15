@@ -1,4 +1,4 @@
-package com.kuva.vpn.core.config
+﻿package com.kuva.vpn.core.config
 
 import com.kuva.vpn.domain.model.Profile
 import org.json.JSONArray
@@ -21,7 +21,7 @@ object XrayConfigBuilder {
         val bypassLan: Boolean,
         val enableStats: Boolean = true,
         val logLevel: String = "warning",   // PATCH 071: "info" grew xray_error.log to 440MB
-        // when set, the core writes access/error logs to <logDir>/xray_*.log —
+        // when set, the core writes access/error logs to <logDir>/xray_*.log â€”
         // core log lines do NOT reach onEmitStatus (they go to stdout, which is
         // invisible on Android), so file logging is the only way to see dial
         // failures / rejected connections during e.g. a failed Google signup.
@@ -36,9 +36,13 @@ object XrayConfigBuilder {
         // foreign exit IPs, and it saves tunnel traffic). Needs the bundled
         // geoip.dat / geosite.dat in the core asset dir.
         val bypassIran: Boolean = true,
-        // DESKTOP: gRPC stats endpoint (loopback) — the desktop tunnel has no
+        // DESKTOP: gRPC stats endpoint (loopback) â€” the desktop tunnel has no
         // kernel tunnel counters, live up/down is polled from here.
         val statsApiPort: Int = 0,
+        // PATCH 073: >0 = relay mode - the FIRST outbound becomes a socks
+        // client to the engine core's local SOCKS (e.g. URnetwork), so every
+        // connection dials through that engine instead of the profile.
+        val relaySocksPort: Int = 0,
     )
 
     fun build(profile: Profile, opts: Options): String {
@@ -70,7 +74,7 @@ object XrayConfigBuilder {
                 // SAME config: on WiFi Google prefers IPv6, so the phone connects
                 // with a raw IPv6 destination. With routeOnly=true that IPv6 address
                 // is forwarded verbatim to the server, which must then dial IPv6
-                // itself — our AWS exit has no usable v6 egress, so every Google v6
+                // itself â€” our AWS exit has no usable v6 egress, so every Google v6
                 // connection died ("Something went wrong") while IPv4 traffic (IP
                 // checks) worked. v2Box ships routeOnly:false + fakedns: the sniffer
                 // rewrites the dest back to the DOMAIN, the server resolves it with
@@ -148,6 +152,14 @@ object XrayConfigBuilder {
 
         // ---------- outbound ----------
         val obs = JSONArray()
+        // PATCH 073: relay mode - first outbound = default route in xray.
+        if (opts.relaySocksPort > 0) {
+            obs.put(JSONObject()
+                .put("tag", "relay")
+                .put("protocol", "socks")
+                .put("settings", JSONObject().put("servers", JSONArray()
+                    .put(JSONObject().put("address", "127.0.0.1").put("port", opts.relaySocksPort)))))
+        }
         obs.put(buildOutbound(profile))
         obs.put(blockedOutbound())
         obs.put(directOutbound())
@@ -165,7 +177,7 @@ object XrayConfigBuilder {
             servers.put(if (v.contains("://")) v else "tcp://" + v)
         }
         dns.put("servers", servers)
-        // inbound tag carried by the DNS module's OWN upstream queries — the
+        // inbound tag carried by the DNS module's OWN upstream queries â€” the
         // routing rule below sends them through the tunnel (v2Box parity).
         dns.put("tag", "dns-module")
         val hosts = JSONObject()
@@ -187,7 +199,7 @@ object XrayConfigBuilder {
                 .put("inboundTag", JSONArray(listOf("api")))
                 .put("outboundTag", "api"))
         }
-        // block ads port 80 quic optional — keep minimal & predictable
+        // block ads port 80 quic optional â€” keep minimal & predictable
         // PATCH 053-z: poisoned-domain escape. Shecan answers telegram/whatsapp
         // domains with fake national IPs (10.10.34.x); the private-direct rule
         // then sends them straight from Iran to the "national" service that
@@ -213,7 +225,7 @@ object XrayConfigBuilder {
             rules.put(JSONObject()
                 .put("type", "field")
                 // patch 356-a: explicit RFC1918/loopback/link-local CIDRs instead of
-                // "geoip:private" — some geo databases (e.g. FDeghy geoip.dat) carry no
+                // "geoip:private" â€” some geo databases (e.g. FDeghy geoip.dat) carry no
                 // "private" category, and a missing category makes the core reject the
                 // routing config at start. Literal CIDRs are database-independent.
                 .put("ip", JSONArray(listOf(
@@ -237,7 +249,7 @@ object XrayConfigBuilder {
         // sticks to HTTP/3 and NOTHING opens even though the tunnel is up.
         // Block udp/443 so clients fall back to TCP-based HTTP/2.
         // NOTE: "network" must be exactly "udp" (a bare protocol list) with
-        // the port in its own "port" field — the previous
+        // the port in its own "port" field â€” the previous
         // "udp,0-65535,443,443" was NOT valid Xray syntax, the rule never
         // matched, QUIC flowed into the tunnel's UDP path and blackholed
         // (Instagram clips never loaded).
@@ -251,7 +263,7 @@ object XrayConfigBuilder {
         // rule so router/LAN DNS stays direct when bypass-LAN is on.
         // DNS module's own upstream queries -> through the tunnel. Dialing
         // the resolvers DIRECTLY from Iran gets tampered (the core log showed
-        // 963x "record not found" in one session) — v2Box routes dns-module
+        // 963x "record not found" in one session) â€” v2Box routes dns-module
         // through the proxy the same way.
         rules.put(JSONObject()
             .put("type", "field")
@@ -259,7 +271,7 @@ object XrayConfigBuilder {
             .put("outboundTag", "proxy"))
         // ALL plaintext DNS arriving via the TUN -> built-in resolver. MUST be
         // scoped with inboundTag: unscoped, it ALSO caught the DNS module's own
-        // upstream queries and fed them back into dns-out — an infinite loop in
+        // upstream queries and fed them back into dns-out â€” an infinite loop in
         // which every lookup timed out with "record not found". ROOT CAUSE of
         // the Gmail/Google failures (found in the exported core log).
         rules.put(JSONObject()
@@ -269,9 +281,34 @@ object XrayConfigBuilder {
             .put("outboundTag", "dns-out"))
         // AsIs: route on the domain/IP as-is, no per-connection DNS resolve.
         // IPIfNonMatch resolved EVERY new domain through the tunnel DNS
-        // (tcp://8.8.8.8) before routing — dozens of extra round-trips for
+        // (tcp://8.8.8.8) before routing â€” dozens of extra round-trips for
         // media-heavy apps (Instagram clips timing out). LAN bypass is
         // unaffected: LAN traffic is IP-literal and matches the CIDR rule above.
+        // PATCH 073j: in URnet relay mode the "proxy" outbound is the
+        // placeholder profile (SOCKS 127.0.0.1:9). Rules still aimed at
+        // "proxy" (dns-module upstream, telegram/whatsapp escape) dial a
+        // dead port -> "io: read/write on closed pipe" on EVERY DoH query
+        // (xray_error) while plain relay traffic (curl 204) works. Re-point
+        // those rules at the live relay outbound.
+        
+if (opts.relaySocksPort > 0) {
+            for (i in 0 until rules.length()) {
+                val r = rules.getJSONObject(i)
+                if (r.optString("outboundTag") == "proxy") r.put("outboundTag", "relay")
+            }
+        }
+        // PATCH 073k: relay mode carries TCP only - QUIC (udp/443) dials die
+        // silently and browsers stall ~700ms per request before falling back
+        // to TCP. Block udp/443 so the fallback is instant (Android URnet has
+        // native TUN+UDP; until a Windows handTun exists this is the fix).
+        
+if (opts.relaySocksPort > 0) {
+            rules.put(JSONObject()
+                .put("type", "field")
+                .put("network", "udp")
+                .put("port", "443")
+                .put("outboundTag", "block"))
+        }
         root.put("routing", JSONObject()
             .put("domainStrategy", "AsIs")
             .put("rules", rules))
@@ -389,7 +426,7 @@ object XrayConfigBuilder {
                     val reality = JSONObject()
                         .put("show", false)
                     p.sni?.let { reality.put("serverName", it) }
-                    // REALITY is built on uTLS — never leave the fingerprint empty
+                    // REALITY is built on uTLS â€” never leave the fingerprint empty
                     reality.put("fingerprint", p.fingerprint?.takeIf { it.isNotBlank() } ?: "chrome")
                     reality.put("publicKey", pk)
                     p.shortId?.let { reality.put("shortId", it) }
@@ -398,7 +435,7 @@ object XrayConfigBuilder {
                 } else {
                     // no publicKey (e.g. mangled params from a bad source):
                     // a REALITY outbound without it is rejected at parse time
-                    // by the core — degrade to TLS so the config still parses
+                    // by the core â€” degrade to TLS so the config still parses
                     val tls = JSONObject()
                     p.sni?.let { tls.put("serverName", it) }
                     tls.put("fingerprint", p.fingerprint?.takeIf { it.isNotBlank() } ?: "chrome")
@@ -412,7 +449,7 @@ object XrayConfigBuilder {
             Profile.Transport.WS -> {
                 val ws = JSONObject()
                 // WebSocket early data: panels append "?ed=2048" to the ws
-                // path — the first N bytes must travel in the
+                // path â€” the first N bytes must travel in the
                 // Sec-WebSocket-Protocol header, NOT inside the path. Raw
                 // cores do not do this extraction (v2rayNG/v2Box do it at
                 // parse time); we do it at BUILD time so no schema change is
@@ -460,7 +497,7 @@ object XrayConfigBuilder {
                 // v2Box sends mode:"auto" + xPaddingBytes:"100-1000" (+ the same
                 // pair inside "extra"). Without padding, XHTTP frames have a
                 // fixed/absent padding pattern that middleboxes can fingerprint
-                // and tamper with — Google signup (long POSTs over h2) broke in
+                // and tamper with â€” Google signup (long POSTs over h2) broke in
                 // our app while the identical config worked in v2Box. Go's JSON
                 // decoder ignores unknown fields, so emitting "extra" is safe on
                 // older cores too.

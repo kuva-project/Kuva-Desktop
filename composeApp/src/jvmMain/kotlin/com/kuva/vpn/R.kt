@@ -22,6 +22,7 @@ object R {
         val auto_connect_launch = 1275037619
         val auto_ping = 860730591
         val auto_reconnect = 1770699736
+        val desktop_tun_title = 1255321696
         val auto_select_mode = 203722367
         val battery_optimization = 1574552002
         val battery_optimization_desc = 2077338930

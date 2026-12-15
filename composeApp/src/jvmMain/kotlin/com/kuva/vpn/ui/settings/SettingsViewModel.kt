@@ -1,4 +1,4 @@
-package com.kuva.vpn.ui.settings
+﻿package com.kuva.vpn.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,14 +55,15 @@ class SettingsViewModel @Inject constructor(
     }
     fun setRoutingMode(mode: RoutingMode) = viewModelScope.launch { repo.setRoutingMode(mode) }
 
-    // patch 340: brand theme card — "default" for now, more palettes later
-    // patch 342: flip the global brand state FIRST — the whole UI
+    // patch 340: brand theme card â€” "default" for now, more palettes later
+    // patch 342: flip the global brand state FIRST â€” the whole UI
     // recomposes in the same frame (no pause), then persist to DataStore.
     fun setBrandTheme(id: String) {
         com.kuva.vpn.ui.theme.KuvaBrand.id = id
         viewModelScope.launch { repo.setBrandTheme(id) }
     }
     fun setBypassLan(b: Boolean) = viewModelScope.launch { repo.setBypassLan(b) }
+    fun setDesktopTun(b: Boolean) = viewModelScope.launch { repo.setDesktopTun(b) }
     fun setBypassIran(b: Boolean) = viewModelScope.launch { repo.setBypassIran(b) }
     fun setDnsProvider(p: String) = viewModelScope.launch { repo.setDnsProvider(p) }
     fun setCustomDns(d: String) = viewModelScope.launch { repo.setCustomDns(d) }
@@ -133,7 +134,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     // patch 406: geo progress carries a string-resource id (+ optional
-    // format arg) — the screen resolves it in the active language
+    // format arg) â€” the screen resolves it in the active language
     data class GeoUiMsg(val resId: Int, val arg: String? = null)
 
     private val _geoMessage = kotlinx.coroutines.flow.MutableStateFlow<GeoUiMsg?>(null)
@@ -231,7 +232,7 @@ class SettingsViewModel @Inject constructor(
     // ---------------- in-app update (GitHub Releases) ----------------
 
     // patch 283: the update check moved to KuvaApplication (once per app
-    // start) and the banner action to GitHubUpdater.openPlayStore — none of
+    // start) and the banner action to GitHubUpdater.openPlayStore â€” none of
     // the in-app update state machine is needed here anymore
 
     /** Stock Android layer: true while this app is ON the battery-optimization
@@ -241,7 +242,7 @@ class SettingsViewModel @Inject constructor(
     /** True on Xiaomi/MIUI devices. There the stock battery dialog is rerouted
      *  to PowerKeeper's HiddenAppsConfigActivity and the package URI is dropped
      *  in transit (logcat 2026-11-17 18:19: `dat=package:` empty), so the
-     *  dialog opens without a target app and the setting never sticks — the
+     *  dialog opens without a target app and the setting never sticks â€” the
      *  MIUI rows below are the primary path there. */
     val miuiDevice: Boolean = runCatching {
         android.os.Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
@@ -266,9 +267,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Opens MIUI PowerKeeper's per-app battery screen DIRECTLY, with the
-     *  target package passed as the extra PowerKeeper expects — bypassing the
+     *  target package passed as the extra PowerKeeper expects â€” bypassing the
      *  stock action whose rerouted intent loses the package URI. The user
-     *  then picks "بدون محدودیت" and it sticks. */
+     *  then picks "Ø¨Ø¯ÙˆÙ† Ù…Ø­Ø¯ÙˆØ¯ÛŒØª" and it sticks. */
     fun openMiuiBatterySettings() {
         val ok = runCatching {
             val intent = android.content.Intent().setClassName(

@@ -105,7 +105,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.BorderStroke
 
-// bright neon blue for the engine-switch active state — shared theme token
+// bright neon blue for the engine-switch active state â€” shared theme token
 private val NeonSwitchBlue = com.kuva.vpn.ui.theme.AccentBlue
 
 /**
@@ -131,7 +131,7 @@ fun DashboardScreen(
 
     // back on the dashboard opens the exit popup: Exit / Keep in background / Cancel
     var showExitDialog by remember { mutableStateOf(false) }
-    // patch 375: URnetwork onboarding — terms dialog + account creation
+    // patch 375: URnetwork onboarding â€” terms dialog + account creation
     var showUrTerms by remember { mutableStateOf(false) }
     var urCreating by remember { mutableStateOf(false) }
     var urCreateFailed by remember { mutableStateOf(false) }
@@ -142,7 +142,7 @@ fun DashboardScreen(
     var showUrCountrySheet by remember { mutableStateOf(false) }
     // patch 382: live provider dots
     val provTick by viewModel.provTick.collectAsStateWithLifecycle()
-    // 377-a: engineMode is declared further down — read the flow directly
+    // 377-a: engineMode is declared further down â€” read the flow directly
     LaunchedEffect(viewModel.engineMode.value) {
         if (viewModel.engineMode.value == "urnet") viewModel.loadUrnetCountries()
     }
@@ -155,7 +155,7 @@ fun DashboardScreen(
     var powerButtonHeightPx by remember { mutableStateOf(0) }
     // patch 255: before the first onSizeChanged the height is still 0, so
     // `0 < 0` was false and the header status chip appeared on frame one,
-    // then collapsed a moment later — the whole layout jumped up/down.
+    // then collapsed a moment later â€” the whole layout jumped up/down.
     // Treat "not yet measured" as "visible" so the chip starts hidden.
     val powerButtonVisible = powerButtonHeightPx == 0 ||
         dashScrollState.value < (powerButtonHeightPx * 0.8f).toInt()
@@ -184,7 +184,7 @@ fun DashboardScreen(
 
     // update banner: KuvaApplication checks GitHub once per app start;
     // while a newer release exists (not yet installed) the banner stays
-    // visible — tapping it opens the Play Store page (patch 283)
+    // visible â€” tapping it opens the Play Store page (patch 283)
     val appUpdateLatest by (exitContext.applicationContext as com.kuva.vpn.KuvaApplication)
         .latestVersion.collectAsState()
     androidx.activity.compose.BackHandler { showExitDialog = true }
@@ -213,8 +213,8 @@ fun DashboardScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                 listOf("", "AT", "AU", "BE", "CA", "CH", "CZ", "DE", "DK", "ES", "FI", "FR", "GB", "ID", "IE", "IN", "IT", "JP", "KR", "LT", "NL", "NO", "PL", "RO", "RS", "SE", "SG", "US").forEach { cc ->
-                    // 380: the SAME gold pick style as the UR sheet — gold
-                    // text + gold radio dot on the selected row (blue ✓ gone)
+                    // 380: the SAME gold pick style as the UR sheet â€” gold
+                    // text + gold radio dot on the selected row (blue âœ“ gone)
                     SheetRow(
                         selected = swiftPsiphonCountry == cc,
                         label = psiphonCountryName(cc, isFa),
@@ -271,8 +271,8 @@ fun DashboardScreen(
                         list.forEach { c ->
                             SheetRow(
                                 selected = urCountryPicked == c.cc,
-                                label = urCountryName(c.name, c.cc, isFa),
-                                leading = flagOf(c.cc),
+                                label = urCountryName(c.cc, c.name, isFa),
+                                leading = "", leadingCc = c.cc,
                                 gold = Gold,
                             ) {
                                 viewModel.setUrnetCountryWithRestart(c.cc)
@@ -300,7 +300,7 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // 1) KEEP IN BACKGROUND — green, full width, on top
+                    // 1) KEEP IN BACKGROUND â€” green, full width, on top
                     Box(modifier = Modifier.fillMaxWidth()) {
                         androidx.compose.material3.Button(
                             onClick = {
@@ -330,8 +330,8 @@ fun DashboardScreen(
                             )
                         }
                     }
-                    // 2) EXIT — red, right button, below keep-in-background
-                    // 3) CANCEL — orange, left button, same row as exit
+                    // 2) EXIT â€” red, right button, below keep-in-background
+                    // 3) CANCEL â€” orange, left button, same row as exit
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -409,7 +409,7 @@ fun DashboardScreen(
     ) {
         // ---------- fixed header ----------
         // layout locked to LTR so the header never mirrors when the app
-        // language switches to Persian — identical arrangement in fa/en
+        // language switches to Persian â€” identical arrangement in fa/en
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
             modifier = Modifier
@@ -429,11 +429,11 @@ fun DashboardScreen(
                     "KUVA VPN",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    // patch 343: logo lock — stays default-gold in every theme
+                    // patch 343: logo lock â€” stays default-gold in every theme
                     color = com.kuva.vpn.ui.theme.LogoGold,
                 )
                 // status chip: appears only while the power button is scrolled
-                // away — colored dot + state text, same palette as the button
+                // away â€” colored dot + state text, same palette as the button
                 androidx.compose.animation.AnimatedVisibility(visible = !powerButtonVisible) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -456,7 +456,7 @@ fun DashboardScreen(
             // StatusPill removed from the header: the connected/disconnected
             // state was suspected of shifting the language icon size; the
             // state text still lives under the power button
-            // language toggle sticker (fa <-> en) — user-designed icon.
+            // language toggle sticker (fa <-> en) â€” user-designed icon.
             // plain clickable Box: IconButton clips its content to the touch
             // target and was eating the squircle corners + shrinking the
             // artwork; here the PNG renders 1:1, identical in fa/en
@@ -472,7 +472,7 @@ fun DashboardScreen(
             ) {
                 Image(
                     painter = painterResource(if (isFa) R.drawable.ic_lang_fa else R.drawable.ic_lang_en),
-                    contentDescription = if (isFa) "فارسی" else "English",
+                    contentDescription = if (isFa) "ÙØ§Ø±Ø³ÛŒ" else "English",
                     modifier = Modifier.size(36.dp),   // DESKTOP: lang icon only
                 )
             }
@@ -522,13 +522,13 @@ fun DashboardScreen(
         // its colours are untouched.
         androidx.compose.animation.Crossfade(targetState = swiftTransport, label = "statusX") { _ ->
         // 358-e: when the XRAY engine is active, the connected label names
-        // the engine (متصل · ایکس ری) instead of the transport — the
+        // the engine (Ù…ØªØµÙ„ - Ø§ÛŒÚ©Ø³ Ø±ÛŒ) instead of the transport â€” the
         // transport pill lives inside the Swift card and doesn't apply to Xray
         val statusEngine = viewModel.engineMode.collectAsState().value
         Text(
             text = when (state) {
                 is ConnectionState.Connected ->
-                    stringResource(R.string.state_connected) + " · " +
+                    stringResource(R.string.state_connected) + " - " +
                         when (statusEngine) {
                             "swift" -> transportLabel(swiftTransport, isFa)
                             "urnet" -> stringResource(R.string.engine_urnet)
@@ -567,8 +567,8 @@ fun DashboardScreen(
             )
         }
 
-        // Swift scan feedback: "searching for route…" + thin progress bar.
-        // Xray's plain Connecting… stays exactly as it was.
+        // Swift scan feedback: "searching for routeâ€¦" + thin progress bar.
+        // Xray's plain Connectingâ€¦ stays exactly as it was.
         if (state is ConnectionState.SwiftConnecting) {
             val pct = (state as ConnectionState.SwiftConnecting).progressPct
             val stageKey = viewModel.swiftStage.collectAsState().value
@@ -581,7 +581,7 @@ fun DashboardScreen(
                 color = StatusOrange,
                 trackColor = StatusOrange.copy(alpha = 0.15f),
             )
-            // Real per-stage label under the bar — driven by the core's own
+            // Real per-stage label under the bar â€” driven by the core's own
             // log events, so it always matches what the bar shows.
             if (stageKey != null) {
                 Spacer(Modifier.height(4.dp))
@@ -594,16 +594,16 @@ fun DashboardScreen(
         }
 
         // ---------- engine selector (patch 358): generic KuvaPill ----------
-        // Same capsule component as the transport pill — one visual language
+        // Same capsule component as the transport pill â€” one visual language
         // for every multi-state choice. LTR lock keeps Xray LEFT / Swift
         // RIGHT in every language, same rule as before.
         val engineMode = viewModel.engineMode.collectAsState().value
-        // patch 375-a: hoisted out of the onPick lambda — collectAsState is a
+        // patch 375-a: hoisted out of the onPick lambda â€” collectAsState is a
         // composable call and may only run in composable bodies, not lambdas
         val urnetHasAccount = viewModel.urnetAccount.collectAsState().value
         Spacer(Modifier.height(14.dp))
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            // 358-a: compact 240dp pill, centered — full-width stretched the
+            // 358-a: compact 240dp pill, centered â€” full-width stretched the
             // two labels too far apart and overpowered the dashboard
             Box(
                 Modifier.fillMaxWidth(),
@@ -618,7 +618,7 @@ fun DashboardScreen(
                     selected = engineMode,
                     onPick = { mode ->
                         if (mode == "urnet" && !urnetHasAccount) {
-                            // patch 375: first pick of UR — terms dialog first,
+                            // patch 375: first pick of UR â€” terms dialog first,
                             // the switch lands after the account exists
                             showUrTerms = true
                         } else {
@@ -743,7 +743,7 @@ fun DashboardScreen(
             Spacer(Modifier.height(10.dp))
         }
 
-        // ---------- patch 383: UR exit-country card — titleless, one tappable
+        // ---------- patch 383: UR exit-country card â€” titleless, one tappable
         // row, UR engine only, right above the Exit IP tile ----------
         if (engineMode == "urnet") {
             UrCountryCard(
@@ -759,7 +759,7 @@ fun DashboardScreen(
         val exitInfo = if (connectedNow) exitIp else directExitIp
         // patch 242+244: WARP sessions sometimes exit with an IR-geolocated
         // IP (2026-11-17/18 swift.log: "IR via ARN/FRA, warp on") while the
-        // user expects a foreign exit. Flag it inside the tile — no extra
+        // user expects a foreign exit. Flag it inside the tile â€” no extra
         // banner; the warning is a separate line under the location row.
         val exitIso = exitInfo?.let { it.countryCode ?: isoFromCountryName(it.country) }
         val irExitWarning = connectedNow && exitIso?.equals("IR", ignoreCase = true) == true
@@ -776,7 +776,7 @@ fun DashboardScreen(
         Spacer(Modifier.height(10.dp))
 
         // ---------- active config card ----------
-        // Swift mode has no config to show — a dedicated card replaces it
+        // Swift mode has no config to show â€” a dedicated card replaces it
         // patch 377: URnetwork gets the same card form (title + info rows),
         // its exit-country row opens the picker sheet
         if (engineMode == "swift") {
@@ -858,7 +858,7 @@ private fun PowerButton(state: ConnectionState, onClick: () -> Unit) {
         connected -> StatusGreen
         state is ConnectionState.Connecting -> StatusOrange
         // Swift handshake/scan can take ~2 minutes: show it as connecting
-        // (yellow), not gray-idle — the user must see the button is working
+        // (yellow), not gray-idle â€” the user must see the button is working
         state is ConnectionState.SwiftConnecting -> StatusOrange
         state is ConnectionState.Error -> StatusRed
         else -> StatusGray
@@ -921,7 +921,7 @@ private fun PowerGlyph(color: Color) {
     // simple power icon drawn with canvas
     androidx.compose.foundation.Canvas(modifier = Modifier.size(70.dp)) {
         val stroke = 7.dp.toPx()
-        // Desktop shim: guard against negative/zero arc size — Size(<0) throws
+        // Desktop shim: guard against negative/zero arc size â€” Size(<0) throws
         // "Width and height must be greater than or equal to zero" at draw time.
         val r = ((size.minDimension - stroke) / 2).coerceAtLeast(0f)
         val arcRect = androidx.compose.ui.geometry.Rect(
@@ -945,7 +945,7 @@ private fun PowerGlyph(color: Color) {
 }
 
 
-/** patch 335: orbiting gold comet border — same as the config screens. */
+/** patch 335: orbiting gold comet border â€” same as the config screens. */
 @Composable
 private fun shimmerGoldBorder(): Brush {
     val t = rememberInfiniteTransition(label = "goldOrbitDash")
@@ -1012,7 +1012,7 @@ private fun StatCard(
     }
 }
 
-/** patch 382: one line of the connect-stage column — green tick when done,
+/** patch 382: one line of the connect-stage column â€” green tick when done,
  *  pulsing orange dot while active. */
 @Composable
 private fun StageLine(label: String, done: Boolean, active: Boolean) {
@@ -1044,36 +1044,36 @@ private fun StageLine(label: String, done: Boolean, active: Boolean) {
     }
 }
 
-/** patch 382: the live provider dot row — the user's four-state design:
+/** patch 382: the live provider dot row â€” the user's four-state design:
  *  gray = known, green = trying, green + rotating gold comet ring =
- *  connected; leaving reverses. Dots capped at 16 — the count text beside
+ *  connected; leaving reverses. Dots capped at 16 â€” the count text beside
  *  them always carries the exact number. */
 @Composable
 private fun ProviderDotsRow(
     connected: Int,
-    // patch 394: the REAL mid-check count from the window status — dots
+    // patch 394: the REAL mid-check count from the window status â€” dots
     // color straight from live data, no artificial two-green sliding rule
     evaluating: Int,
     total: Int,
     showRow: Boolean,
 ) {
-    // 385: the row NEVER disappears — disconnected shows fully gray dots;
+    // 385: the row NEVER disappears â€” disconnected shows fully gray dots;
     // before the first session 8 gray dots (the core's own min-peer target)
     val effTotal = if (total <= 0) 8 else total
     if (!showRow) return
-    // patch 388: hard visual cap — the row never exceeds 14 dots
+    // patch 388: hard visual cap â€” the row never exceeds 14 dots
     val shown = minOf(effTotal, 14)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)) {
             repeat(shown) { i ->
                 val isConnected = i < connected
-                // patch 394: «در حال بررسی» = the window's REAL evaluating
+                // patch 394: Â«Ø¯Ø± Ø­Ø§Ù„ Ø¨Ø±Ø±Ø³ÛŒÂ» = the window's REAL evaluating
                 // providers, the span right after the connected ones; the
-                // staggered reveal (387) and two-green rule (388) are gone —
+                // staggered reveal (387) and two-green rule (388) are gone â€”
                 // the window itself forms gradually, data drives the colors
                 val isTrying = i >= connected && i < connected + evaluating
-                // 387: the fill is a vertical palette-green GRADIENT (soft →
-                // deep) — same fill for trying and connected, the gold ring
+                // 387: the fill is a vertical palette-green GRADIENT (soft â†’
+                // deep) â€” same fill for trying and connected, the gold ring
                 // stays the only connected delta
                 val goldBrush = if (isConnected) shimmerGoldBorder() else null
                 Box(
@@ -1086,7 +1086,7 @@ private fun ProviderDotsRow(
                         )
                         .clip(CircleShape)
                         // patch 392: the gradient fill belongs to trying AND
-                        // connected — 388 tied it to trying only, so dots went
+                        // connected â€” 388 tied it to trying only, so dots went
                         // GRAY at the moment they connected (gold ring on gray)
                         .background(
                             if (isTrying || isConnected)
@@ -1109,28 +1109,28 @@ private fun ProviderDotsRow(
     }
 }
 
-/** patch 377: display label for the picked UR country — the friendly
+/** patch 377: display label for the picked UR country â€” the friendly
  *  Persian name when we have one, else the name UR itself reported. */
 private fun urDisplayLabel(
     list: List<com.kuva.vpn.core.engine.UrnetCoreManager.UrCountry>?,
     picked: String,
     fa: Boolean,
 ): String {
-    if (picked.isBlank()) return if (fa) "خودکار" else "Auto"
+    if (picked.isBlank()) return if (fa) "Ø®ÙˆØ¯Ú©Ø§Ø±" else "Auto"
     val fromUr = list?.firstOrNull { it.cc == picked }?.name
     return urCountryName(picked, fromUr, fa)
 }
 
 private fun urCountryName(cc: String, fromUr: String?, fa: Boolean): String {
-    // 378: full names in BOTH languages — psiphonCountryName maps cc to
-    // "Austria"/"اتریش" for the whole known list; UR sometimes ships a bare
+    // 378: full names in BOTH languages â€” psiphonCountryName maps cc to
+    // "Austria"/"Ø§ØªØ±ÛŒØ´" for the whole known list; UR sometimes ships a bare
     // lowercase code as the country name, never show that raw
     psiphonCountryName(cc, fa).takeIf { it != cc }?.let { return it }
     if (!fromUr.isNullOrBlank() && fromUr.length > 2) return fromUr
     return cc.uppercase()
 }
 
-/** patch 377: the URnetwork engine card — same form as SwiftCard: title on
+/** patch 377: the URnetwork engine card â€” same form as SwiftCard: title on
  *  top, info rows under it; the exit-country row is tappable and opens the
  *  country sheet (gold selected style, like the source picker). */
 @Composable
@@ -1140,7 +1140,7 @@ private fun UrCard(
     // reading the manager inside would be skipped by Compose)
     provConnected: Int,
     provTotal: Int,
-    // patch 393-b: the evaluating count rides in as a param too — UrCard has
+    // patch 393-b: the evaluating count rides in as a param too â€” UrCard has
     // no viewModel; the label is built here with stringResource
     provEvaluating: Int = 0,
     connectingNow: Boolean,
@@ -1174,7 +1174,7 @@ private fun UrCard(
                 label = stringResource(R.string.ur_stage_register),
                 done = provTotal > 0 || connectedNow, active = !connectedNow && provTotal == 0,
             )
-            // patch 393-b: «۳ در حال بررسی · ۷ وصل» — bilingual via
+            // patch 393-b: Â«Û³ Ø¯Ø± Ø­Ø§Ù„ Ø¨Ø±Ø±Ø³ÛŒ - Û· ÙˆØµÙ„Â» â€” bilingual via
             // resources; the evaluating part drops when zero
             val evalNow = provEvaluating
             val evalTxt = if (evalNow > 0) stringResource(R.string.ur_stage_eval, evalNow) else null
@@ -1182,9 +1182,9 @@ private fun UrCard(
                 else if (evalNow > 0) stringResource(R.string.ur_stage_conn, 0) else null
             val provLabel = when {
                 evalTxt != null && connTxt != null ->
-                    stringResource(R.string.ur_stage_provs) + " — $evalTxt · $connTxt"
+                    stringResource(R.string.ur_stage_provs) + " - $evalTxt + $connTxt"
                 connTxt != null ->
-                    stringResource(R.string.ur_stage_provs) + " — $connTxt"
+                    stringResource(R.string.ur_stage_provs) + " - $connTxt"
                 else -> stringResource(R.string.ur_stage_provs)
             }
             StageLine(
@@ -1197,7 +1197,7 @@ private fun UrCard(
             )
             Spacer(Modifier.height(10.dp))
             // the live dot row: gray dots once the core knows the window
-            // size, each turning green when a provider connects — the gold
+            // size, each turning green when a provider connects â€” the gold
             // ring is ADDED on top, the fill never changes
             ProviderDotsRow(
                 connected = provN,
@@ -1211,7 +1211,7 @@ private fun UrCard(
     }
 }
 
-/** patch 383: the UR exit-country card — NO title, one tappable row with the
+/** patch 383: the UR exit-country card â€” NO title, one tappable row with the
  *  globe/flag + gold value; UR engine only, above the Exit IP tile. */
 @Composable
 private fun UrCountryCard(
@@ -1226,7 +1226,7 @@ private fun UrCountryCard(
         ),
         shape = RoundedCornerShape(20.dp),
     ) {
-        // 386: the SAME layout language as the psiphon row — title on the
+        // 386: the SAME layout language as the psiphon row â€” title on the
         // start (Psiphon-style bodyLarge SemiBold), the chip centered in the
         // remaining span; the chip text = flag + name (the flag belongs to
         // the COUNTRY, not to the title)
@@ -1250,28 +1250,47 @@ private fun UrCountryCard(
                     .clickable(onClick = onPickCountry),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    if (country.isBlank()) "\uD83C\uDF0D " + countryLabel
-                    else flagOf(country) + " " + countryLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = GoldLight,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(
-                        iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // PATCH 073w: Windows cannot render flag emoji - the flag is
+                    // DRAWN (FlagBadge); the globe emoji renders fine and stays.
+                    if (country.isBlank()) {
+                        Text(
+                            "\uD83C\uDF0D " + countryLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = GoldLight,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
+                        )
+                    } else {
+                        com.kuva.vpn.ui.common.CountryFlag(iso = country, width = 21.dp, height = 15.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            countryLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = GoldLight,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** patch 377: one pickable row inside the UR country sheet — the selected
+/** patch 377: one pickable row inside the UR country sheet â€” the selected
  *  row lights up gold (dot + text), matching the source picker style. */
 @Composable
 private fun SheetRow(
     selected: Boolean,
     label: String,
     leading: String,
+    // PATCH 073w: a drawn flag instead of the emoji the OS cannot render
+    leadingCc: String = "",
     gold: androidx.compose.ui.graphics.Color,
     onPick: () -> Unit,
 ) {
@@ -1282,7 +1301,16 @@ private fun SheetRow(
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(leading, style = MaterialTheme.typography.titleMedium)
+        // PATCH 073w: drawn flag when the caller passes a country code
+        if (leadingCc.isNotBlank()) {
+            com.kuva.vpn.ui.common.CountryFlag(iso = leadingCc, width = 21.dp, height = 15.dp)
+        } else {
+            Text(
+                leading,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) gold else Color.White.copy(alpha = 0.8f),
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Text(
             label,
@@ -1340,7 +1368,7 @@ private fun SwiftCard(
                 stringResource(R.string.swift_row_route),
                 routeLabel(transport, psiphonOn, psiphonMode, isFa),
             )
-            // 358-e: status row REMOVED — the live status sits under the
+            // 358-e: status row REMOVED â€” the live status sits under the
             // power button; keeping it here duplicated the state
         }
     }
@@ -1387,13 +1415,13 @@ private fun UpdateBanner(progress: Int? = null, onOpenPlay: () -> Unit = {}) {
 
 @Composable
 private fun ConfigCard(
-    // patch 357: titled card — "Xray Core" header + config name/protocol/address
+    // patch 357: titled card â€” "Xray Core" header + config name/protocol/address
     title: String,
     name: String?,
     protocol: String?,
     address: String?,
 ) {
-    // patch 250: LTR like the ExitTile — Latin values, English-style layout
+    // patch 250: LTR like the ExitTile â€” Latin values, English-style layout
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1413,8 +1441,8 @@ private fun ConfigCard(
             } else {
                 Spacer(Modifier.height(6.dp))
                 InfoRow(stringResource(R.string.config_row_name), name)
-                InfoRow(stringResource(R.string.protocol), protocol ?: "—")
-                InfoRow(stringResource(R.string.address), address ?: "—")
+                InfoRow(stringResource(R.string.protocol), protocol ?: "â€”")
+                InfoRow(stringResource(R.string.address), address ?: "â€”")
             }
         }
     }
@@ -1429,7 +1457,7 @@ private fun ExitTile(
     isp: String? = null,
     irWarning: Boolean = false,
 ) {
-    // patch 250: the whole card is LTR (user decision — values are Latin
+    // patch 250: the whole card is LTR (user decision â€” values are Latin
     // text, so the card is laid out like the English variant in every
     // language; this kills the marquee-direction issue entirely)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1451,7 +1479,7 @@ private fun ExitTile(
             // same layout as InfoRow (90dp label), with the flag sized to
             // the text line height and drawn BEFORE the value
             // patch 272: hosting/ISP line ABOVE the location row (row order
-            // swapped, user request) — same
+            // swapped, user request) â€” same
             // geoip lookup already carries the isp/org field. ALWAYS shown
             // (user request): while the lookup has not answered yet the row
             // shows a placeholder, matching the exit-ip/location rows
@@ -1478,7 +1506,7 @@ private fun ExitTile(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(90.dp))
-                // bundled flag (offline) — no flagcdn.com round-trip
+                // bundled flag (offline) â€” no flagcdn.com round-trip
                 CountryFlag(
                     iso = countryIso,
                     modifier = Modifier.padding(end = 6.dp),
@@ -1493,7 +1521,7 @@ private fun ExitTile(
             }
             if (irWarning) {
                 // patch 244: warning as its own full-width line below the
-                // location row — the row itself is untouched
+                // location row â€” the row itself is untouched
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -1520,13 +1548,13 @@ private fun ExitTile(
 }
 
 
-/** Full country name → ISO-3166 alpha-2, for endpoints that return no code. */
+/** Full country name â†’ ISO-3166 alpha-2, for endpoints that return no code. */
 @Composable
 private fun PsiphonCard(
     on: Boolean,
     country: String,
     isFa: Boolean,
-    // patch 357: transport selector state + callbacks — the pill lives at
+    // patch 357: transport selector state + callbacks â€” the pill lives at
     // the top of this card, above the psiphon toggles (layout v2)
     mode: String,
     transport: String,
@@ -1544,7 +1572,7 @@ private fun PsiphonCard(
     ) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
             // ---- patch 357: three-slot transport pill ----
-            // LTR lock: MASQUE stays LEFT, Gool RIGHT in every language —
+            // LTR lock: MASQUE stays LEFT, Gool RIGHT in every language â€”
             // same rule as the engine switch row
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 TransportPill(
@@ -1556,10 +1584,10 @@ private fun PsiphonCard(
 
             Spacer(Modifier.height(12.dp))
             // 357-g: title back INLINE with the toggles (original two-half
-            // layout): "Psiphon  ● Off" right half, country chip left half
+            // layout): "Psiphon  â— Off" right half, country chip left half
             // 358-c: BOTH psiphon rows share the SAME fixed 112dp title
             // block, and the status dot sits IMMEDIATELY after it in each
-            // row — so the two dots always share one vertical line,
+            // row â€” so the two dots always share one vertical line,
             // regardless of title or status-text widths (the old
             // weighted-spacer layout moved the dot with the On/Off text).
             // The country chip is untouched: own weighted row at End.
@@ -1577,7 +1605,7 @@ private fun PsiphonCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                // 358-o: gap 8 -> 3 — dot + On/Off sit 5dp closer to the
+                // 358-o: gap 8 -> 3 â€” dot + On/Off sit 5dp closer to the
                 // line start (both rows, same shift = dots stay aligned)
                 Spacer(Modifier.width(3.dp))
                 Box(
@@ -1624,13 +1652,13 @@ private fun PsiphonCard(
                 }
             }
             // reverse-mode row (357-h): same size/color language as the main
-            // row — bodyLarge title, status dot + colored On/Off. Locked
-            // (gray, no tap) on wireguard — the core refuses --psiphon-reverse
+            // row â€” bodyLarge title, status dot + colored On/Off. Locked
+            // (gray, no tap) on wireguard â€” the core refuses --psiphon-reverse
             // with wg (needs_udp_to_warp); chain stays available on EVERY
             // transport. Dimmed while the psiphon layer is OFF.
-            // 358-f: two distinct dimmed states — wireguard is a REAL lock
-            // («قفل»), psiphon-off is merely inactive: gray + untappable but
-            // still showing the LAST chosen mode (روشن/خاموش)
+            // 358-f: two distinct dimmed states â€” wireguard is a REAL lock
+            // (Â«Ù‚ÙÙ„Â»), psiphon-off is merely inactive: gray + untappable but
+            // still showing the LAST chosen mode (Ø±ÙˆØ´Ù†/Ø®Ø§Ù…ÙˆØ´)
             val wgLocked = transport == "wireguard"
             val reverseLocked = wgLocked || !on
             val reverseOn = mode == "reverse" && on
@@ -1666,7 +1694,7 @@ private fun PsiphonCard(
                                 else -> Color(0xFFE53935)
                             }
                         )
-                        // 358-f: dot colors unchanged — gray wins whenever the
+                        // 358-f: dot colors unchanged â€” gray wins whenever the
                         // psiphon layer is off or wg-locked
                 )
                 Spacer(Modifier.width(6.dp))
@@ -1708,7 +1736,7 @@ private fun PsiphonCard(
 }
 
 /**
- * patch 357: three-slot capsule transport selector — MASQUE / WireGuard /
+ * patch 357: three-slot capsule transport selector â€” MASQUE / WireGuard /
  * Gool. Capsule shape (radius = height/2), sliding thumb with the theme
  * green gradient + gold border, active label in the 3-stop gold gradient
  * (style.copy(brush) + color = Unspecified, patch 335/344 technique),
@@ -1736,7 +1764,7 @@ private fun TransportPill(
 }
 
 /**
- * patch 358: GENERIC capsule selector — one component for every multi-state
+ * patch 358: GENERIC capsule selector â€” one component for every multi-state
  * choice (engine, transport, future additions). Capsule track, sliding thumb
  * with the theme green gradient + 2dp shimmer-gold rim, flat GoldLight active
  * label (357-g sharpness), inactive labels at 45% alpha (patch 345). Spring
@@ -1749,31 +1777,31 @@ private fun KuvaPill(
     selected: String,
     onPick: (String) -> Unit,
     // 358-a: null = fill the row (transport pill); a width = compact pill,
-    // centered by the caller — used by the engine selector
+    // centered by the caller â€” used by the engine selector
     width: androidx.compose.ui.unit.Dp? = null,
-    // patch 397: opt-in horizontal drag — the thumb follows the finger and
+    // patch 397: opt-in horizontal drag â€” the thumb follows the finger and
     // snaps to the nearest slot on release; engine pill only, the transport
     // pill keeps tap-only so a stray swipe can never switch mid-session
     swipeEnabled: Boolean = false,
 ) {
     val currentOnPick by rememberUpdatedState(onPick)
-    // 398: stable slot list — the caller rebuilds `slots` every
+    // 398: stable slot list â€” the caller rebuilds `slots` every
     // recomposition, and keying pointerInput on the instance restarted the
     // detector MID-DRAG (the dashboard recomposes 1 Hz for the stat cards),
     // which is where the jumps came from
     val currentSlots = rememberUpdatedState(slots)
     val idx = slots.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-    // 398: slider drag — the thumb sits UNDER the finger in raw local x
+    // 398: slider drag â€” the thumb sits UNDER the finger in raw local x
     // (the same space the tap hit-test uses), rides it 1:1 and PARKS
     // wherever the finger holds; release picks the hovered slot
     var dragX by remember { mutableStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var hovered by remember { mutableStateOf(-1) }
-    // patch 400: the release-parked slot awaiting its engine's idx — the
+    // patch 400: the release-parked slot awaiting its engine's idx â€” the
     // thumb RENDERS this directly during the gap, so the stale spring value
     // of the OLD engine can never reach the screen
     var pendingSlot by remember { mutableStateOf(-1) }
-    // patch 401: where the finger WAS at release (slot units) — the spring
+    // patch 401: where the finger WAS at release (slot units) â€” the spring
     // starts from HERE instead of snapping, so the overshoot feel returns
     var releaseSlot by remember { mutableStateOf(0f) }
     val currentIdx by rememberUpdatedState(idx)
@@ -1783,8 +1811,8 @@ private fun KuvaPill(
         modifier = (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
             .height(46.dp)
             .clip(RoundedCornerShape(50))
-            // 357-f: track border REMOVED — the gold rim lives on the thumb only
-            // 358-a: 0.38 -> 0.62 — the track was blending into the card bg
+            // 357-f: track border REMOVED â€” the gold rim lives on the thumb only
+            // 358-a: 0.38 -> 0.62 â€” the track was blending into the card bg
             .background(Color.Black.copy(alpha = 0.62f))
             // 358-b: thin theme-gold rim around the whole capsule
             .border(1.dp, com.kuva.vpn.ui.theme.Gold.copy(alpha = 0.55f), RoundedCornerShape(50))
@@ -1796,7 +1824,7 @@ private fun KuvaPill(
                     currentOnPick(list[hit].first)
                 }
             }
-            // 398: absolute slider drag — tracked from the finger's raw x,
+            // 398: absolute slider drag â€” tracked from the finger's raw x,
             // never cancelled by recomposition (stable keys)
             .pointerInput(swipeEnabled, slots.size) {
                 if (!swipeEnabled) return@pointerInput
@@ -1813,7 +1841,7 @@ private fun KuvaPill(
                         if (hovered >= 0 && hovered != currentIdx) {
                             pendingSlot = hovered
                             // patch 401: the thumb center in slot units at
-                            // release — the spring's true starting point
+                            // release â€” the spring's true starting point
                             val sw = size.width.toFloat() / n
                             releaseSlot = (dragX / sw - 0.5f)
                                 .coerceIn(0f, (n - 1).toFloat())
@@ -1837,22 +1865,22 @@ private fun KuvaPill(
             },
     ) {
         val slotW = maxWidth / slots.size.toFloat()
-        // patch 400: ONE Animatable owns the thumb — the old design ran a
+        // patch 400: ONE Animatable owns the thumb â€” the old design ran a
         // parallel animateDpAsState toward the CURRENT idx, so during the
         // release gap it flew to the OLD slot and the parked render had to
         // fight it (the flash). Now: tap = spring to the new slot; drag
         // release = render the parked slot directly, and the moment the new
         // engine's idx lands the Animatable snaps there before rendering
-        // switches back — no code path leads to the old slot.
-        // patch 400-b: the thumb animates in SLOT UNITS (Float) — this
+        // switches back â€” no code path leads to the old slot.
+        // patch 400-b: the thumb animates in SLOT UNITS (Float) â€” this
         // compose version resolves `Animatable(0.dp)` to the Float overload
         // and rejects Dp; Float needs no vector converter and renders as
         // slotW * value
-        // patch 410: the Animatable STARTS at the current slot — frame one
+        // patch 410: the Animatable STARTS at the current slot â€” frame one
         // already draws the thumb on its slot. Starting at 0 drew one frame
         // on the leftmost slot (visible as a left-edge flash on every
         // locale recreate).
-        // patch 417: NO remember(idx) key — keying on idx recreated the
+        // patch 417: NO remember(idx) key â€” keying on idx recreated the
         // Animatable on every slot change, already AT the new value, so
         // animateTo was a no-op and the springy feel died (both pills:
         // engine + swift transport share KuvaPill). Without the key the
@@ -1868,7 +1896,7 @@ private fun KuvaPill(
         LaunchedEffect(idx) {
             if (pendingSlot >= 0) {
                 // patch 401: spring FROM the release point to the slot
-                // center — the overshoot feel is back, and since this is
+                // center â€” the overshoot feel is back, and since this is
                 // the single owner there is no old-slot flash path
                 thumbSlot.snapTo(releaseSlot)
                 pendingSlot = -1
@@ -1878,7 +1906,7 @@ private fun KuvaPill(
             }
         }
         // 398: while dragging the thumb sits under the finger and stays
-        // there — even parked mid-way
+        // there â€” even parked mid-way
         val dragThumb = with(androidx.compose.ui.platform.LocalDensity.current) {
             (dragX.toDp() - slotW / 2)
         }
@@ -1889,10 +1917,10 @@ private fun KuvaPill(
             else -> slotW * thumbSlot.value
         }
         Box(
-            // 357-d: CenterStart — the thumb was hugging the top edge
+            // 357-d: CenterStart â€” the thumb was hugging the top edge
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                // 358-d: 4dp symmetric inset (user request, was 8/8) —
+                // 358-d: 4dp symmetric inset (user request, was 8/8) â€”
                 // thumb hugs the capsule edges; width slotW-8 keeps both
                 // side gaps exactly 4/4, label dead-center
                 .offset(x = 4.dp + thumbX)
@@ -1915,12 +1943,12 @@ private fun KuvaPill(
                 ) {
                     val active = id == selected
                     // 398: the hovered slot's label lights up while the
-                    // thumb is over it — the user can park and read before
+                    // thumb is over it â€” the user can park and read before
                     // releasing
                     val hoveredNow = dragging && slotIdx == hovered
                     Text(
                         label,
-                        // 357-g: FLAT bright gold — gradients read matte at
+                        // 357-g: FLAT bright gold â€” gradients read matte at
                         // small sizes; a solid light gold stays crisp
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
@@ -1941,34 +1969,34 @@ private fun flagOf(cc: String): String = try {
 } catch (_: Exception) { "" }
 
 private fun psiphonCountryName(cc: String, fa: Boolean = false): String = when (cc) {
-    "" -> if (fa) "خودکار" else "Auto"
-    "AT" -> if (fa) "اتریش" else "Austria"
-    "AU" -> if (fa) "استرالیا" else "Australia"
-    "BE" -> if (fa) "بلژیک" else "Belgium"
-    "CA" -> if (fa) "کانادا" else "Canada"
-    "CH" -> if (fa) "سوئیس" else "Switzerland"
-    "CZ" -> if (fa) "چک" else "Czechia"
-    "DE" -> if (fa) "آلمان" else "Germany"
-    "DK" -> if (fa) "دانمارک" else "Denmark"
-    "ES" -> if (fa) "اسپانیا" else "Spain"
-    "FI" -> if (fa) "فنلاند" else "Finland"
-    "FR" -> if (fa) "فرانسه" else "France"
-    "GB" -> if (fa) "بریتانیا" else "United Kingdom"
-    "ID" -> if (fa) "اندونزی" else "Indonesia"
-    "IE" -> if (fa) "ایرلند" else "Ireland"
-    "IN" -> if (fa) "هند" else "India"
-    "IT" -> if (fa) "ایتالیا" else "Italy"
-    "JP" -> if (fa) "ژاپن" else "Japan"
-    "KR" -> if (fa) "کره‌ی جنوبی" else "South Korea"
-    "LT" -> if (fa) "لیتوانی" else "Lithuania"
-    "NL" -> if (fa) "هلند" else "Netherlands"
-    "NO" -> if (fa) "نروژ" else "Norway"
-    "PL" -> if (fa) "لهستان" else "Poland"
-    "RO" -> if (fa) "رومانی" else "Romania"
-    "RS" -> if (fa) "صربستان" else "Serbia"
-    "SE" -> if (fa) "سوئد" else "Sweden"
-    "SG" -> if (fa) "سنگاپور" else "Singapore"
-    "US" -> if (fa) "ایالات متحده" else "United States"
+    "" -> if (fa) "Ø®ÙˆØ¯Ú©Ø§Ø±" else "Auto"
+    "AT" -> if (fa) "Ø§ØªØ±ÛŒØ´" else "Austria"
+    "AU" -> if (fa) "Ø§Ø³ØªØ±Ø§Ù„ÛŒØ§" else "Australia"
+    "BE" -> if (fa) "Ø¨Ù„Ú˜ÛŒÚ©" else "Belgium"
+    "CA" -> if (fa) "Ú©Ø§Ù†Ø§Ø¯Ø§" else "Canada"
+    "CH" -> if (fa) "Ø³ÙˆØ¦ÛŒØ³" else "Switzerland"
+    "CZ" -> if (fa) "Ú†Ú©" else "Czechia"
+    "DE" -> if (fa) "Ø¢Ù„Ù…Ø§Ù†" else "Germany"
+    "DK" -> if (fa) "Ø¯Ø§Ù†Ù…Ø§Ø±Ú©" else "Denmark"
+    "ES" -> if (fa) "Ø§Ø³Ù¾Ø§Ù†ÛŒØ§" else "Spain"
+    "FI" -> if (fa) "ÙÙ†Ù„Ø§Ù†Ø¯" else "Finland"
+    "FR" -> if (fa) "ÙØ±Ø§Ù†Ø³Ù‡" else "France"
+    "GB" -> if (fa) "Ø¨Ø±ÛŒØªØ§Ù†ÛŒØ§" else "United Kingdom"
+    "ID" -> if (fa) "Ø§Ù†Ø¯ÙˆÙ†Ø²ÛŒ" else "Indonesia"
+    "IE" -> if (fa) "Ø§ÛŒØ±Ù„Ù†Ø¯" else "Ireland"
+    "IN" -> if (fa) "Ù‡Ù†Ø¯" else "India"
+    "IT" -> if (fa) "Ø§ÛŒØªØ§Ù„ÛŒØ§" else "Italy"
+    "JP" -> if (fa) "Ú˜Ø§Ù¾Ù†" else "Japan"
+    "KR" -> if (fa) "Ú©Ø±Ù‡â€ŒÛŒ Ø¬Ù†ÙˆØ¨ÛŒ" else "South Korea"
+    "LT" -> if (fa) "Ù„ÛŒØªÙˆØ§Ù†ÛŒ" else "Lithuania"
+    "NL" -> if (fa) "Ù‡Ù„Ù†Ø¯" else "Netherlands"
+    "NO" -> if (fa) "Ù†Ø±ÙˆÚ˜" else "Norway"
+    "PL" -> if (fa) "Ù„Ù‡Ø³ØªØ§Ù†" else "Poland"
+    "RO" -> if (fa) "Ø±ÙˆÙ…Ø§Ù†ÛŒ" else "Romania"
+    "RS" -> if (fa) "ØµØ±Ø¨Ø³ØªØ§Ù†" else "Serbia"
+    "SE" -> if (fa) "Ø³ÙˆØ¦Ø¯" else "Sweden"
+    "SG" -> if (fa) "Ø³Ù†Ú¯Ø§Ù¾ÙˆØ±" else "Singapore"
+    "US" -> if (fa) "Ø§ÛŒØ§Ù„Ø§Øª Ù…ØªØ­Ø¯Ù‡" else "United States"
     else -> cc
 }
 
@@ -1993,44 +2021,44 @@ private fun isoFromCountryName(name: String?): String? {
 /**
  * Bidi helper: values that are pure Latin ("222 ms", "191.5 KB / 5 GB",
  * "ger.example.ir:2083") get a forced LTR text direction; strings containing
- * Persian letters get an explicit RTL base direction — Unspecified inherits
+ * Persian letters get an explicit RTL base direction â€” Unspecified inherits
  * the surrounding container's direction, and the sub cards render inside an
  * LTR-locked container, which mirrored mixed strings ("44 config",
  * "traffic: ... GB (unlimited)") and dropped the infinity glyph.
  */
 /** patch 357: localized transport name for the status/engine rows. */
 private fun transportLabel(t: String, fa: Boolean): String = when (t) {
-    "wireguard" -> if (fa) "وایرگارد" else "WireGuard"
-    "gool" -> if (fa) "گول" else "Gool"
-    else -> if (fa) "ماسک" else "MASQUE"
+    "wireguard" -> if (fa) "ÙˆØ§ÛŒØ±Ú¯Ø§Ø±Ø¯" else "WireGuard"
+    "gool" -> if (fa) "Ú¯ÙˆÙ„" else "Gool"
+    else -> if (fa) "Ù…Ø§Ø³Ú©" else "MASQUE"
 }
 
 /**
  * patch 357: route label for every transport x psiphon combination.
- * MASQUE: WARP / WARP-Psiphon / Psiphon-WARP (as before). WG: WARP only —
+ * MASQUE: WARP / WARP-Psiphon / Psiphon-WARP (as before). WG: WARP only â€”
  * reverse is refused by the core, chain rides inside (exit = psiphon).
  * Gool: WARP inside MASQUE; psiphon chain/reverse wrap the whole thing.
  */
 private fun routeLabel(t: String, psiOn: Boolean, psiMode: String, fa: Boolean): String {
-    val warp = if (fa) "وارپ" else "WARP"
-    val psi = if (fa) "سایفون" else "Psiphon"
+    val warp = if (fa) "ÙˆØ§Ø±Ù¾" else "WARP"
+    val psi = if (fa) "Ø³Ø§ÛŒÙÙˆÙ†" else "Psiphon"
     val arrow = if (fa) "\u2190" else "\u2192"
     return when {
         t == "wireguard" && !psiOn -> warp
-        t == "wireguard" && psiMode == "chain" -> if (fa) "وارپ \u2190 سایفون" else "WARP \u2192 Psiphon"
+        t == "wireguard" && psiMode == "chain" -> if (fa) "ÙˆØ§Ø±Ù¾ \u2190 Ø³Ø§ÛŒÙÙˆÙ†" else "WARP \u2192 Psiphon"
         t == "wireguard" -> warp
         // 358-l: gool labels = rule B (user-approved FINAL): flow reading,
-        // EXIT LAST — traffic enters from the right, exits from the left.
+        // EXIT LAST â€” traffic enters from the right, exits from the left.
         //   plain:    MASQUE -> WARP (WG) exit
         //   chain:    MASQUE -> WARP (WG) -> Psiphon exit (psiphon inside tunnel)
         //   reverse:  Psiphon dial -> MASQUE -> WARP (WG) exit (exit stays WARP)
         // Single-line, standard marquee (InfoRow back to original form).
-        t == "gool" && !psiOn -> if (fa) "ماسک \u2190 وارپ (وایرگارد)" else "MASQUE \u2192 WARP (WG)"
-        t == "gool" && psiMode == "chain" -> if (fa) "ماسک \u2190 وارپ (وایرگارد) \u2190 سایفون" else "MASQUE \u2192 WARP (WG) \u2192 Psiphon"
-        t == "gool" -> if (fa) "سایفون \u2190 ماسک \u2190 وارپ (وایرگارد)" else "Psiphon \u2192 MASQUE \u2192 WARP (WG)"
+        t == "gool" && !psiOn -> if (fa) "Ù…Ø§Ø³Ú© \u2190 ÙˆØ§Ø±Ù¾ (ÙˆØ§ÛŒØ±Ú¯Ø§Ø±Ø¯)" else "MASQUE \u2192 WARP (WG)"
+        t == "gool" && psiMode == "chain" -> if (fa) "Ù…Ø§Ø³Ú© \u2190 ÙˆØ§Ø±Ù¾ (ÙˆØ§ÛŒØ±Ú¯Ø§Ø±Ø¯) \u2190 Ø³Ø§ÛŒÙÙˆÙ†" else "MASQUE \u2192 WARP (WG) \u2192 Psiphon"
+        t == "gool" -> if (fa) "Ø³Ø§ÛŒÙÙˆÙ† \u2190 Ù…Ø§Ø³Ú© \u2190 ÙˆØ§Ø±Ù¾ (ÙˆØ§ÛŒØ±Ú¯Ø§Ø±Ø¯)" else "Psiphon \u2192 MASQUE \u2192 WARP (WG)"
         !psiOn -> warp
-        psiMode == "chain" -> if (fa) "وارپ \u2190 سایفون" else "WARP \u2192 Psiphon"
-        else -> if (fa) "سایفون \u2190 وارپ" else "Psiphon \u2192 WARP"
+        psiMode == "chain" -> if (fa) "ÙˆØ§Ø±Ù¾ \u2190 Ø³Ø§ÛŒÙÙˆÙ†" else "WARP \u2192 Psiphon"
+        else -> if (fa) "Ø³Ø§ÛŒÙÙˆÙ† \u2190 ÙˆØ§Ø±Ù¾" else "Psiphon \u2192 WARP"
     }
 }
 

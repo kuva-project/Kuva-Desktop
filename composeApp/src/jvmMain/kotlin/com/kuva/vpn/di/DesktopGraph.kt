@@ -48,6 +48,8 @@ object DesktopGraph {
         val swift: SwiftCoreManager = SwiftCoreManager()
         val urnet: UrnetCoreManager = UrnetCoreManager()
         val exitIpChecker: ExitIpChecker = ExitIpChecker()
+        // PATCH 053: full-system TUN manager (wintun + tun2socks + routes)
+        val desktopTunManager: com.kuva.vpn.core.tunnel.DesktopTunManager = com.kuva.vpn.core.tunnel.DesktopTunManager()
         val configTester: ConfigTester = ConfigTester(xray, android.content.Context())
         val notifier: VpnNotifier = VpnNotifier(android.content.Context())
         val statsCollector: TrafficStatsCollector = TrafficStatsCollector(android.content.Context(), settingsRepository, notifier, connectionRepository)

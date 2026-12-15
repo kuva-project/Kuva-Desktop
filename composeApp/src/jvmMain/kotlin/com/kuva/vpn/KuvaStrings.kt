@@ -37,6 +37,7 @@ object KuvaStrings {
     init { m[1275037619] = "Connect on app launch" to "اتصال خودکار هنگام باز شدن برنامه" }
     init { m[860730591] = "Automatic ping after import" to "پینگ خودکار پس از وارد کردن" }
     init { m[1770699736] = "Reconnect automatically" to "اتصال مجدد خودکار" }
+    init { m[1255321696] = "Full-system TUN mode" to "حالت TUN کل سیستم" }
     init { m[203722367] = "Server selection" to "انتخاب سرور" }
     init { m[1574552002] = "Battery optimization" to "بهینه‌سازی باتری" }
     init { m[2077338930] = "Android may kill the VPN in background — tap to allow unrestricted battery use" to "اندروید ممکن است VPN را در پس‌زمینه بکشد — برای اجازه‌دادن به مصرف آزاد باتری لمس کنید" }

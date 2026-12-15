@@ -10,7 +10,7 @@ group = "com.kuva"
 version = "1.4.0"
 
 kotlin {
-    // Windows (and Linux/macOS) run on the JVM — same UI code from commonMain
+    // Windows (and Linux/macOS) run on the JVM â€” same UI code from commonMain
     jvm()
 
     sourceSets {
@@ -41,14 +41,22 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "com.kuva.desktop.MainKt"
+        mainClass = (findProperty("mainClass") as String?) ?: "com.kuva.desktop.MainKt"  // PATCH 065: -PmainClass override for diagnostics
         nativeDistributions {
+        appResourcesRootDir.set(layout.projectDirectory.dir("pkg-resources"))
+    modules("java.sql", "jdk.unsupported")
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "KUVAVpn"
             packageVersion = "1.4.0"
             windows {
                 iconFile.set(project.file("icons/kuva.ico"))
+                // PATCH 058: shortcuts always created on install (jpackage MSI
+                // has no per-install checkboxes - replaces desktop-shortcut option)
+                menu = true
+                menuGroup = "KUVAVpn"
+                shortcut = true
             }
         }
     }
 }
+

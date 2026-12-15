@@ -140,13 +140,27 @@ class ConfigTester @Inject constructor(
      *  Returned ms counts the probe ONLY (t0 after the core is ready).
      *  Sanity window 1..4999 filters timeout artifacts. */
     private suspend fun relayPingBounded(p: Profile, port: Int): Int {
-        // TLS-first (v2rayNG parity), then plain-80 fallback — build 043 proved
-        // the plain path measures reliably when the TLS handshake over slow
-        // relays outlives the read window (044 timeouts). Alt-port retry (+8)
-        // for lingering binds / slow spawns; a really dead relay fails all.
-        // 043-revert: plain HTTP on port 80 only, alt-port retry (+8).
-        relayPingOnce(p, port, tls = false).let { if (it != -1) return it }
-        return relayPingOnce(p, port + 8, tls = false)
+        // PATCH 048 (2026-12-11): TLS-FIRST, single round — Android parity.
+        // Android's libv2ray probe runs over HTTPS/443 and shows 100-300 ms;
+        // the plain-80 path (043-revert) is the flaky/slow one: relays reset
+        // or stall it ("Read timed out"/"Connection reset") and inflate the
+        // number. The 044 TLS timeouts were caused by the one-byte read bugs
+        // that are now fixed (exact-length SOCKS reads). Two-round keep-alive
+        // (046) and two-round cold dials (047) both made it worse on
+        // xhttp/ws transports: every SOCKS connection opens a FRESH transport
+        // request, so there is no warm tunnel to ride. If TLS fails, fall
+        // back to plain-80 once, then alt-port (+8) TLS.
+        // PATCH 064: bound the WHOLE fallback chain. A broken relay used to
+        // burn up to 3 attempts x 16s (48s) and pin its entire parallel
+        // chunk. Once 8s is spent, remaining fallbacks are skipped (-1);
+        // healthy relays answer in under 1s and are never affected.
+        val t0 = System.currentTimeMillis()
+        relayPingOnce(p, port, tls = true).let { if (it != -1) return it }
+        if (System.currentTimeMillis() - t0 < 8_000)
+            relayPingOnce(p, port, tls = false).let { if (it != -1) return it }
+        if (System.currentTimeMillis() - t0 < 8_000)
+            return relayPingOnce(p, port + 8, tls = true)
+        return -1
     }
 
     private suspend fun relayPingOnce(p: Profile, port: Int, tls: Boolean): Int {

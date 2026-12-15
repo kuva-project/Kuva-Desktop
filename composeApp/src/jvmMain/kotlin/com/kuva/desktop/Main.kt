@@ -16,7 +16,7 @@ import androidx.compose.runtime.remember
 import java.io.File
 
 // KUVAVpn Desktop entry point: boots the desktop Context + DI graph FIRST
-// (KuvaApplication.appContext is lateinit — any read before init crashes),
+// (KuvaApplication.appContext is lateinit â€” any read before init crashes),
 // wraps the nav host in the REAL brand theme (MainActivity did this on
 // Android), and sets the taskbar/title icon to the app logo.
 // PATCH 056: auto-elevate - TUN needs admin; if started unelevated
@@ -44,7 +44,7 @@ fun main() = application {
         }
     }
     // build banner: proves which patches are actually applied in THIS run
-    println("[KUVA-DESKTOP] build 070a — free-config search rides the tunnel: SOCKS 10808 client when core is live (direct sources were firewalled), direct fallback kept")
+    println("[KUVA-DESKTOP] build 073 â€” free-config search rides the tunnel: SOCKS 10808 client when core is live (direct sources were firewalled), direct fallback kept")
     // 1) desktop data root: user-home/.kuva-vpn (files/cache/engines live here)
     val root = File(System.getProperty("user.home"), ".kuva-vpn")
     runCatching {
@@ -54,15 +54,22 @@ fun main() = application {
         val names = listOf(
             "xray/xray.exe", "xray/geoip.dat", "xray/geosite.dat",
             "tun/tun2socks.exe", "tun/wintun.dll",
+            "urnet/kuva-urnet-win.exe",
         )
         for (n in names) {
             val dst = File(engRoot, n)
-            if (dst.exists()) continue
             val src = Thread.currentThread().contextClassLoader
                 .getResourceAsStream("engines/$n") ?: continue
-            dst.parentFile.mkdirs()
-            src.use { i -> dst.outputStream().use { i.copyTo(it) } }
-            if (n.endsWith(".exe")) dst.setExecutable(true)
+            // PATCH 073f: a stale extracted binary used to shadow the bundled
+            // one forever (the pre-egress urnet core choked on the new -egress
+            // flag and the engine reported "urnet failed" while the fresh exe
+            // worked fine by hand). Overwrite when sizes differ.
+            val bytes = src.use { it.readBytes() }
+            if (!dst.exists() || dst.length() != bytes.size.toLong()) {
+                dst.parentFile.mkdirs()
+                dst.writeBytes(bytes)
+                if (n.endsWith(".exe")) dst.setExecutable(true)
+            }
         }
         // PATCH 055: xray's tun inbound loads wintun.dll from ITS OWN dir
         val w = File(engRoot, "tun/wintun.dll")
@@ -85,7 +92,7 @@ fun main() = application {
     val windowIcon: Painter? = remember {
         runCatching {
             // DESKTOP taskbar fix: the raw logo PNG has transparent corners
-            // and the window-icon renderer draws transparency onto black —
+            // and the window-icon renderer draws transparency onto black â€”
             // the taskbar showed a black blob. Use the dedicated OPAQUE
             // brand tile (ic_taskbar_256) instead; fall back to the logo.
             val bytes = com.kuva.vpn.KuvaDrawables.stream("ic_taskbar_256")?.readBytes()
@@ -97,7 +104,7 @@ fun main() = application {
                 override fun androidx.compose.ui.graphics.drawscope.DrawScope.onDraw() {
                     // DESKTOP fix: draw at the ACTUAL canvas size Windows asks
                     // for (16/24/32). The old fixed dstSize(256,256) overflowed
-                    // the small icon canvas — only one corner of the tile was
+                    // the small icon canvas â€” only one corner of the tile was
                     // visible in the taskbar.
                     val w = size.width.toInt().coerceAtLeast(1)
                     val h = size.height.toInt().coerceAtLeast(1)
@@ -156,7 +163,7 @@ fun main() = application {
     ) {
         // DESKTOP: the Android code casts LocalContext.current.applicationContext
         // -> KuvaApplication (update banner). The shim's LocalContext has a plain
-        // Context default — provide the REAL instance or that cast crashes.
+        // Context default â€” provide the REAL instance or that cast crashes.
         CompositionLocalProvider(
             androidx.compose.ui.platform.LocalContext provides com.kuva.vpn.KuvaApplication.instance,
         ) {

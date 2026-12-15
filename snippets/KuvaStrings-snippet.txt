@@ -1,0 +1,1 @@
+    init { m[1255321696] = "Full-system TUN mode" to "حالت TUN کل سیستم" }
