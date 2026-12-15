@@ -1,1 +1,0 @@
-            SwitchRow(stringResource(R.string.desktop_tun_title), null, s.desktopTun, viewModel::setDesktopTun)

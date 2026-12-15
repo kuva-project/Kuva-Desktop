@@ -6,3 +6,11 @@ composeApp/build/
 *.log
 build_log.txt
 engines/xray/*.exe
+
+# 073 cleanup: local litter
+*.bak-*
+*.mdmp
+.idea/
+snippets/
+commit-0*.ps1
+gradle.properties
