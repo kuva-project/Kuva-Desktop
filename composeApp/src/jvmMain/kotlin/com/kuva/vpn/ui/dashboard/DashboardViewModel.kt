@@ -82,7 +82,114 @@ class DashboardViewModel @Inject constructor(
         .map { it.swiftTransport }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), bootSettings.swiftTransport)
 
+    /** PATCH 074g: preferred gool exit country ("" = Auto, or GB/NL/FI/US). */
+    val goolCountry: StateFlow<String> = settings.settings
+        .map { it.goolCountry }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), bootSettings.goolCountry)
+
+    // ---- patch 429c: TrayBridge.Actions (tray right-click menu) ----------
+    // 429b FIX: these used viewModelScope, but the ViewModel is CLEARED when
+    // the user leaves the dashboard while the tray keeps living - a cancelled
+    // scope silently no-ops every tray command (engine switch, ping, select).
+    // The tray actions get their OWN long-lived scope + a dedicated object.
+    // 429c: declared BEFORE init (init registers trayActions) and the class
+    // itself no longer implements Actions - this object does.
+    private val trayScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main
+    )
+    @Volatile private var _trayQuick: List<Triple<Long, String, String?>> = emptyList()
+    @Volatile private var _traySelName: String = ""
+    @Volatile private var _traySelId: Long = -1L
+
+    /** 429r: rebuild the tray quick-config list from the SELECTED config's
+     *  source: sub-config selected -> that subscription's configs only;
+     *  free-vault config selected -> the whole FREE list; manual selected ->
+     *  manual (non-subscription) configs; nothing selected -> manual list. */
+    private suspend fun refreshTrayQuick() {
+        runCatching {
+            val sel = profileRepo.observeSelected().first()
+            val free = profileRepo.all(Profile.Scope.FREE)
+            val personal = profileRepo.all(Profile.Scope.PERSONAL)
+            val pool: List<Profile> = when {
+                sel != null && free.any { it.id == sel.id } -> free
+                sel != null && sel.subscriptionId != null ->
+                    personal.filter { it.subscriptionId == sel.subscriptionId }
+                else -> personal.filter { it.subscriptionId == null }
+            }
+            // 429g: strip invisible marks for the AWT menu; 429n: Triple w/ ISO
+            _trayQuick = pool.map { p -> Triple(p.id, traySafeName(p.name),
+                com.kuva.vpn.ui.common.flagCcFor(p, p.name, p.address)) }
+            _traySelId = sel?.id ?: -1L
+            _traySelName = traySafeName(sel?.name ?: "")
+        }
+    }
+
+    private val trayActions = object : com.kuva.vpn.core.control.TrayBridge.Actions {
+        override fun engineMode(): String = settings.current.engineMode
+        override fun swiftTransport(): String = settings.current.swiftTransport
+        override fun setEngine(mode: String) {
+            println("[KUVA-TRAY] setEngine: " + mode)
+            trayScope.launch {
+                if (settings.current.engineMode == mode) return@launch
+                settings.setEngineMode(mode)
+                restartEngineIfActive()
+            }
+        }
+        override fun setTransport(transport: String) {
+            println("[KUVA-TRAY] setTransport: " + transport)
+            trayScope.launch {
+                if (settings.current.swiftTransport == transport) return@launch
+                settings.setSwiftTransport(transport)
+                restartSwiftIfActive()
+            }
+        }
+        override fun quickConfigs(): List<Triple<Long, String, String?>> = _trayQuick
+        override fun selectedId(): Long = _traySelId
+        override fun selectedName(): String = _traySelName
+        override fun selectAndConnect(id: Long) {
+            println("[KUVA-TRAY] selectAndConnect: " + id)
+            trayScope.launch {
+                profileRepo.select(id)
+                vpnControl.requestStart(app())
+            }
+        }
+        /** ping every config of the personal (or free) pool - no auto-connect */
+        override fun pingAll() {
+            println("[KUVA-TRAY] pingAll")
+            trayScope.launch {
+                val pool = profileRepo.all(Profile.Scope.PERSONAL)
+                    .ifEmpty { profileRepo.all(Profile.Scope.FREE) }
+                if (pool.isEmpty()) return@launch
+                profileRepo.clearPingFor(pool.map { it.id })
+                val results = java.util.concurrent.ConcurrentHashMap<Long, Int>()
+                tester.testPingBatch(pool) { id, ms -> results[id] = ms }
+                profileRepo.markTestedBatch(results.filterValues { it > 0 }.map { it.toPair() })
+            }
+        }
+    }
+
     init {
+        // PATCH 428b/429: feed the tray bridge (Hilt EntryPointAccessors is not
+        // on the desktop classpath - this is the ONE writer; Main.kt's tray
+        // reads TrayBridge). Both objects are constructor params, so this is
+        // the earliest safe point.
+        com.kuva.vpn.core.control.TrayBridge.control = vpnControl
+        com.kuva.vpn.core.control.TrayBridge.repo = connRepo
+        com.kuva.vpn.core.control.TrayBridge.actions = trayActions
+        // 429: refresh the tray quick-config cache (top 5) every 15s
+        // 429r: the tray config list follows the SELECTED config's source:
+        // subscription config selected -> that sub's configs; free-vault
+        // config selected -> the FREE list; manual selected -> manual list.
+        // Rebuilds instantly on selection change + every 15s
+        viewModelScope.launch {
+            selectedProfile.collect { refreshTrayQuick() }
+        }
+        viewModelScope.launch {
+            while (true) {
+                runCatching { refreshTrayQuick() }
+                kotlinx.coroutines.delay(15000)
+            }
+        }
         // refresh Exit IP / Location automatically on every successful connect.
         // IMPORTANT: reads connRepo.state (constructor param, already initialized),
         // never the `state` property, and delays inside a CHILD coroutine so the
@@ -251,6 +358,15 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    /** PATCH 074g: pick the gool exit country; a live GOOL connection
+     *  restarts so the pin applies now (other transports ignore it). */
+    fun setGoolCountryWithRestart(cc: String) {
+        viewModelScope.launch {
+            settings.setGoolCountry(cc)
+            if (settings.current.swiftTransport == "gool") restartSwiftIfActive()
+        }
+    }
+
     /** stop+start for ANY active or connecting state — used by the engine
      *  switch so the new engine takes effect immediately. */
     private suspend fun restartEngineIfActive() {
@@ -327,6 +443,16 @@ class DashboardViewModel @Inject constructor(
                 connRepo.setExitIp(info)
             }
         }
+    }
+
+
+    /** 429g: AWT PopupMenu renders control/invisible chars as boxes - keep
+     *  only printable letters/digits/punct, collapse whitespace, cap at 34. */
+    private fun traySafeName(raw: String): String {
+        val cleaned = raw.filter { it.isLetterOrDigit() || " -_.:|()[]".contains(it) }
+            .replace(Regex("\\s+"), " ").trim()
+        val s = if (cleaned.isEmpty()) raw.filter { it.isLetterOrDigit() }.take(12) else cleaned
+        return if (s.length > 34) s.take(33) + "\u2026" else s
     }
 
     private fun app() = com.kuva.vpn.KuvaApplication.instance!!
