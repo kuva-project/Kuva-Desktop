@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.AnnotatedString
@@ -84,8 +86,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kuva.vpn.R
-import com.kuva.vpn.data.settings.RoutingMode
-import com.kuva.vpn.ui.apps.AppPickerScreen
 import java.io.File
 import com.kuva.vpn.ui.theme.Gold
 import com.kuva.vpn.ui.theme.GoldLight
@@ -103,7 +103,7 @@ import com.kuva.vpn.ui.theme.ForestGreenSoft
 import com.kuva.vpn.ui.theme.NeonPurpleSoft
 
 /**
- * Settings, redesigned as grouped cards (appearance, split tunneling, DNS,
+ * Settings, redesigned as grouped cards (appearance, DNS,  // PATCH 085: split tunneling card removed (dead on desktop)
  * connection, security, advanced, about). Every row edits its value in
  * place; numeric rows open a small edit dialog.
  */
@@ -111,7 +111,6 @@ import com.kuva.vpn.ui.theme.NeonPurpleSoft
 fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val s by viewModel.settings.collectAsStateWithLifecycle()
-    var showAppPicker by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showGeoInfo by remember { mutableStateOf(false) }
@@ -142,6 +141,9 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     var editing by remember { mutableStateOf<NumField?>(null) }
     // custom MASQUE SNI editor (patch 216)
     var showSniEdit by remember { mutableStateOf(false) }
+    // 074w2: SNI picker state - radio selection or a custom typed name
+    var sniPick by remember { mutableStateOf("") }
+    var sniCustom by remember { mutableStateOf("") }
 
     Column(
         Modifier
@@ -169,37 +171,13 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             )
         }
 
-        // ---------- split tunneling ----------
-        SectionCard(stringResource(R.string.split_tunneling)) {
-            Text(
-                if (s.routingMode == RoutingMode.ONLY_SELECTED)
-                    stringResource(R.string.routing_mode_only_desc)
-                else
-                    stringResource(R.string.routing_mode_bypass_desc),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            // full-width stacked options: bypass on top, only below
-            ModeOption(
-                title = stringResource(R.string.routing_mode_bypass),
-                desc = stringResource(R.string.routing_mode_bypass_desc),
-                selected = s.routingMode == RoutingMode.BYPASS_SELECTED,
-                onClick = { viewModel.setRoutingMode(RoutingMode.BYPASS_SELECTED) },
-            )
-            ModeOption(
-                title = stringResource(R.string.routing_mode_only),
-                desc = stringResource(R.string.routing_mode_only_desc),
-                selected = s.routingMode == RoutingMode.ONLY_SELECTED,
-                onClick = { viewModel.setRoutingMode(RoutingMode.ONLY_SELECTED) },
-            )
-            ValueRow(
-                title = stringResource(R.string.select_apps),
-                value = stringResource(R.string.apps_count, s.selectedApps.size),
-                onClick = { showAppPicker = true },
-            )
-            SwitchRow(stringResource(R.string.bypass_lan), null, s.bypassLan, viewModel::setBypassLan)
-        }
+        // PATCH 085: split-tunneling card REMOVED - per-app routing was
+        // never wired on desktop (full tunnel always); showing dead controls
+        // only misled users. The REAL split tunneling (per-IP Iran ranges
+        // direct) is planned for phase 1 of the split series - restore the
+        // card from git history when that ships. bypassLan moved to the
+        // connection card (it genuinely works in the xray config).
+
 
         // ---------- DNS ----------
         SectionCard(stringResource(R.string.dns)) {
@@ -267,6 +245,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             SwitchRow(stringResource(R.string.auto_connect_boot), null, s.autoConnectBoot, viewModel::setAutoBoot)
             SwitchRow(stringResource(R.string.auto_reconnect), null, s.autoReconnect, viewModel::setAutoReconnect)
             SwitchRow(stringResource(R.string.desktop_tun_title), null, s.desktopTun, viewModel::setDesktopTun)
+            // PATCH 085: moved here from the removed split-tunneling card
+            SwitchRow(stringResource(R.string.bypass_lan), null, s.bypassLan, viewModel::setBypassLan)
             ValueRow(
                 title = stringResource(R.string.conn_timeout),
                 value = stringResource(R.string.fmt_val_sec, s.connTimeoutSec),
@@ -278,12 +258,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 onClick = { editing = NumField.RETRY },
             )
             SwitchRow(stringResource(R.string.auto_ping), null, s.autoPingAfterImport, viewModel::setAutoPing)
-            SwitchRow(
-                stringResource(R.string.swift_scan),
-                stringResource(R.string.swift_scan_desc),
-                s.swiftScan,
-                viewModel::setSwiftScan,
-            )
             // psiphon on/off + exit country moved to the dashboard's quick
             // card (bottom sheet) â€” settings no longer duplicates them
             // server selection (manual/lowest ping/best performance) removed
@@ -295,6 +269,62 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         // match the core (fragment off, noize off, SNI = core default) â€”
         // the always-on combination stalled tunnels on Hamrah-Aval
         SectionCard(stringResource(R.string.swift_settings)) {
+            // patch 074u: real aether scan-mode picker (replaces the old
+            // decorative route-scan switch) - same chip anatomy as DNS;
+            // dimmed while the engine is not swift
+            Text("Scan Mode", style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(6.dp))
+            val scanDim = s.engineMode != "swift"
+            // 074u2: one-line explanation of the selected mode (EN, like Server Location)
+            val scanDesc = mapOf(
+                "turbo" to "Stop at the first working edge - fastest connect, least selective",
+                "balanced" to "Default - a good balance of connect speed and edge quality",
+                "thorough" to "Sweep whole ranges - use when everything looks blocked",
+                "verified" to "Dial only edges measured to answer connect-ip",
+                "ironclad" to "A real tunnel plus a real HTTP request per candidate - slowest, most reliable",
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .alpha(if (scanDim) 0.45f else 1f),
+            ) {
+                listOf("turbo", "balanced", "thorough", "verified", "ironclad").forEach { m ->
+                    val isSel = s.swiftScanMode == m
+                    val goldTxt = TextStyle(brush = Brush.linearGradient(
+                        listOf(com.kuva.vpn.ui.theme.GoldLight, com.kuva.vpn.ui.theme.Gold)))
+                    Box(
+                        modifier = Modifier
+                            .requiredHeight(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isSel) SelBodyBrush else SolidColor(Color.White.copy(alpha = 0.06f)))
+                            .border(
+                                2.dp,
+                                if (isSel) shimmerGoldBorder() else SolidColor(Color.White.copy(alpha = 0.15f)),
+                                RoundedCornerShape(12.dp),
+                            )
+                            .then(if (isSel) Modifier.background(BtnGlassBrush2) else Modifier)
+                            .clickable(enabled = !scanDim) { viewModel.setSwiftScanMode(m) }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            m.replaceFirstChar { it.uppercase() },
+                            style = if (isSel) goldTxt
+                                    else LocalTextStyle.current.copy(color = Color.White),
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                scanDesc[s.swiftScanMode] ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.55f),
+            )
+            Spacer(Modifier.height(4.dp))
             SwitchRow(
                 stringResource(R.string.swift_fragment),
                 stringResource(R.string.swift_fragment_desc),
@@ -304,17 +334,63 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 // meaningless on wireguard/gool, so it dims there too
                 enabled = s.engineMode == "swift" && s.swiftTransport == "masque",
             )
-            SwitchRow(
-                stringResource(R.string.swift_noize),
-                stringResource(R.string.swift_noize_desc),
-                s.swiftNoize,
-                viewModel::setSwiftNoize,
-                enabled = s.engineMode == "swift",
+            // patch 074v: real noize profile picker (replaces the decorative
+            // switch) - same chip anatomy as Scan Mode; dimmed off swift
+            Text("Noize", style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(6.dp))
+            val noizeDim = s.engineMode != "swift"
+            val noizeDesc = mapOf(
+                "auto" to "Per-transport defaults: firewall on MASQUE/Gool, balanced on WireGuard",
+                "firewall" to "Iran-firewall tuned junk profile - the aggressive default",
+                "balanced" to "Middle junk profile - a bit lighter than firewall",
+                "off" to "No junk traffic - for debugging whether noize breaks a network",
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .alpha(if (noizeDim) 0.45f else 1f),
+            ) {
+                listOf("auto", "firewall", "balanced", "off").forEach { m ->
+                    val isSel = s.swiftNoizeMode == m
+                    val goldTxt = TextStyle(brush = Brush.linearGradient(
+                        listOf(com.kuva.vpn.ui.theme.GoldLight, com.kuva.vpn.ui.theme.Gold)))
+                    Box(
+                        modifier = Modifier
+                            .requiredHeight(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isSel) SelBodyBrush else SolidColor(Color.White.copy(alpha = 0.06f)))
+                            .border(
+                                2.dp,
+                                if (isSel) shimmerGoldBorder() else SolidColor(Color.White.copy(alpha = 0.15f)),
+                                RoundedCornerShape(12.dp),
+                            )
+                            .then(if (isSel) Modifier.background(BtnGlassBrush2) else Modifier)
+                            .clickable(enabled = !noizeDim) { viewModel.setSwiftNoizeMode(m) }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            m.replaceFirstChar { it.uppercase() },
+                            style = if (isSel) goldTxt
+                                    else LocalTextStyle.current.copy(color = Color.White),
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                noizeDesc[s.swiftNoizeMode] ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.55f),
+            )
+            Spacer(Modifier.height(4.dp))
             // patch 224: HTTP/3 moved back above the SNI row and is now
             // dimmed when the engine is Xray â€” it only ever affects the
             // Swift core, same treatment as fragment/noize (user request:
-            // "Ú©Ø§Ù…Ù„ ØºÛŒØ±ÙØ¹Ø§Ù„ Ù…Ø«Ù„ ÙØ±Ú¯Ù…Ù†Øª Ùˆ noize")
+            // "کامل غیرفعال مثل فرگمنت و noize")
             SwitchRow(
                 stringResource(R.string.swift_h3),
                 stringResource(R.string.swift_h3_desc),
@@ -329,7 +405,13 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 value = s.swiftSni.ifBlank { stringResource(R.string.swift_sni_default) },
                 // patch 357: masque handshake SNI â€” dim on wg/gool
                 enabled = s.engineMode == "swift" && s.swiftTransport == "masque",
-                onClick = { showSniEdit = true },
+                onClick = {
+                    // 074w2: seed the picker once, here - seeding inside the
+                    // dialog body would revert the user choice on recomposition
+                    sniPick = s.swiftSni.ifBlank { "www.cloudflare.com" }
+                    sniCustom = if (s.swiftSni in listOf("", "www.cloudflare.com", "chatgpt.com", "chess.com", "hcaptcha.com", "speedtest.net", "grok.com", "iranva.ir") || s.swiftSni in s.swiftSniCustomList) "" else s.swiftSni
+                    showSniEdit = true
+                },
             )
             // patch 357: wireguard persistent keepalive â€” numeric row like
             // socks port/MTU, only meaningful for wg/gool
@@ -507,16 +589,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     }
 
     // ---------- dialogs ----------
-    if (showAppPicker) {
-        AppPickerScreen(
-            selected = s.selectedApps,
-            onConfirm = {
-                viewModel.setSelectedApps(it)
-                showAppPicker = false
-            },
-            onDismiss = { showAppPicker = false },
-        )
-    }
     if (showGeoInfo) {
         AlertDialog(
             onDismissRequest = { showGeoInfo = false },
@@ -688,13 +760,103 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         )
     }
     if (showSniEdit) {
-        TextEditDialog(
-            title = stringResource(R.string.swift_sni),
-            initial = s.swiftSni,
-            placeholder = "www.cloudflare.com",
-            hint = stringResource(R.string.swift_sni_hint),
-            onConfirm = { viewModel.setSwiftSni(it) },
-            onDismiss = { showSniEdit = false },
+        // 074w2: SNI picker - radio list of known-good fronting names
+        // (like the geo source list) plus a custom field for any domain;
+        // OK applies via the restarting setter, Cancel leaves things alone
+        AlertDialog(
+            onDismissRequest = { showSniEdit = false },
+            title = { Text(stringResource(R.string.swift_sni)) },
+            text = {
+                Column {
+                    listOf(
+                        "www.cloudflare.com" to "Cloudflare (Default)",
+                        "chatgpt.com" to "ChatGPT",
+                        "chess.com" to "Chess",
+                        "hcaptcha.com" to "hCaptcha",
+                        "speedtest.net" to "Speedtest",
+                        "grok.com" to "Grok",
+                        "iranva.ir" to "Iranva",
+                    ).forEach { (name, label) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { sniPick = name; if (name != "") sniCustom = "" }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = sniPick == name && sniCustom.isBlank(),
+                                onClick = { sniPick = name; if (name != "") sniCustom = "" },
+                                colors = RadioButtonDefaults.colors(selectedColor = com.kuva.vpn.ui.theme.Gold),
+                            )
+                            Text(
+                                label,
+                                style = if (sniPick == name && sniCustom.isBlank())
+                                    LocalTextStyle.current.copy(color = com.kuva.vpn.ui.theme.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    else MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    // 074x: domains the user typed before, newest value kept
+                    s.swiftSniCustomList.filter { it.isNotBlank() }.sorted().forEach { name ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { sniPick = name; sniCustom = "" }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = sniPick == name && sniCustom.isBlank(),
+                                onClick = { sniPick = name; sniCustom = "" },
+                                colors = RadioButtonDefaults.colors(selectedColor = com.kuva.vpn.ui.theme.Gold),
+                            )
+                            Text(
+                                name,
+                                style = if (sniPick == name && sniCustom.isBlank())
+                                    LocalTextStyle.current.copy(color = com.kuva.vpn.ui.theme.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    else MaterialTheme.typography.bodyMedium,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            // 074x2: the same delete affordance as the app -
+                            // Close icon tinted StatusRed; deleting the active
+                            // name falls back to Cloudflare default and restarts
+                            IconButton(
+                                onClick = {
+                                    viewModel.removeSwiftSniCustom(name)
+                                    if (sniPick == name) sniPick = "www.cloudflare.com"
+                                    if (sniCustom == name) sniCustom = ""
+                                },
+                            ) {
+                                // 074x3: the same trash icon the config lists use
+                                Image(
+                                    painterResource(R.drawable.ic_action_delete),
+                                    contentDescription = "Remove",
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = sniCustom,
+                        onValueChange = { sniCustom = it.trim(); if (it.isNotBlank()) sniPick = it.trim() },
+                        label = { Text("Custom domain") },
+                        placeholder = { Text("example.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSniEdit = false
+                    viewModel.setSwiftSni(sniCustom.ifBlank { sniPick })
+                }) { Text("OK", fontWeight = FontWeight.Bold, color = com.kuva.vpn.ui.theme.Gold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSniEdit = false }) { Text("Cancel") }
+            },
         )
     }
 }
