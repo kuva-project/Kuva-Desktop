@@ -43,6 +43,9 @@ class DashboardViewModel @Inject constructor(
     /** Swift connect stage key for the label under the progress bar. */
     val swiftStage: StateFlow<String?> = connRepo.swiftStage
 
+    /** PATCH 079: connecting progress 0-100 (null = unknown stage). */
+    val connectPct: StateFlow<Int?> = com.kuva.vpn.core.engine.ConnectProgress.pct
+
     /** user's DIRECT (no-tunnel) public IP / location, shown when disconnected */
     private val _directExitIp = MutableStateFlow<ExitIpInfo?>(null)
     val directExitIp: StateFlow<ExitIpInfo?> = _directExitIp.asStateFlow()

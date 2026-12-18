@@ -54,6 +54,12 @@ class KuvaVpnService @Inject constructor(
     private var controller: DesktopCoreController? = null
     private var exitJob: Job? = null
 
+    // PATCH 074n: this attempt's generation; state writes go out ONLY while
+    // the attempt is still the current one (stop() bumps the epoch).
+    @Volatile var myEpoch: Long = 0L
+    private fun alive() = myEpoch == sessionEpoch
+    private fun gset(s: ConnectionState) { if (alive()) connectionRepo.setState(s) }
+
     private fun startVpn(profile: Profile) {
         connectionRepo.setActiveProfile(profile)
         // PATCH 060: wipe the previous config's Exit IP right away so the
@@ -65,8 +71,9 @@ class KuvaVpnService @Inject constructor(
         runCatching { tunManager.stop(android.content.Context()) }
         statsCollector.stop()
         stopCounterProxy()
-        connectionRepo.setState(ConnectionState.Connecting(profile.name, profile.id))
-        notifier.notifyConnecting(profile.name)
+        gset(ConnectionState.Connecting(profile.name, profile.id))
+        if (alive()) notifier.notifyConnecting(profile.name)
+        com.kuva.vpn.core.engine.ConnectProgress.set(5)
 
         val s = settings.current
         // PATCH 055-c: a leaked xray.exe from a previous session/crash keeps
@@ -88,9 +95,12 @@ class KuvaVpnService @Inject constructor(
         // PATCH 073: engine dispatch - "urnet" starts the URnetwork core and
         // xray keeps the TUN relaying to it; other modes stay classic xray.
         if (s.engineMode == "urnet") return startUrnetsRelayVpn(profile)
+        // PATCH 074c: Swift engine dispatch - the Aether core serves a
+        // local SOCKS the relay forwards into; xray keeps the TUN.
+        if (s.engineMode == "swift") return startSwiftsRelayVpn(profile)
         val bin = EngineDirs.xrayBinary()
         if (bin == null) {
-            connectionRepo.setState(ConnectionState.Error("xray binary not found in engines/xray/"))
+            gset(ConnectionState.Error("xray binary not found in engines/xray/"))
             return
         }
         // PATCH 055: with full-system TUN the CORE owns the adapter (xray tun
@@ -112,6 +122,7 @@ class KuvaVpnService @Inject constructor(
             ),
         )
         com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), "config prepared")
+        com.kuva.vpn.core.engine.ConnectProgress.set(30)
         val controller = DesktopCoreController(object : com.kuva.vpn.core.engine.KuvaCoreCallback() {
             override fun onEmitStatus(p0: Long, p1: String?): Long {
                 p1?.let { com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), it) }
@@ -121,19 +132,21 @@ class KuvaVpnService @Inject constructor(
         val rc = controller.startLoop(cfg, -1)
         if (rc != 0L || !waitSocks(s.socksPort + 30, timeoutMs = 12_000)) {
             controller.stopLoop()
-            connectionRepo.setState(ConnectionState.Error("xray core failed to start â€” see log viewer"))
-            notifier.notifyError("core failed")
+            gset(ConnectionState.Error("xray core failed to start â€” see log viewer"))
+            if (alive()) notifier.notifyError("core failed")
             return
         }
         this.controller = controller
+        com.kuva.vpn.core.engine.ConnectProgress.set(60)
         // PATCH 053: full-system TUN (route the whole OS through the core)
         if (s.desktopTun) {
             val ok = tunManager.start(android.content.Context(), profile)
             if (!ok) com.kuva.vpn.core.engine.CoreLogStore.append(
                 android.content.Context(), "[tun] enable failed â€” proxy mode continues")
         }
-        connectionRepo.setState(ConnectionState.Connected(profile.name, profile.id))
-        notifier.notifyConnected(profile.name)
+        com.kuva.vpn.core.engine.ConnectProgress.set(80)
+        gset(ConnectionState.Connected(profile.name, profile.id))
+        if (alive()) notifier.notifyConnected(profile.name)
 
         // verified exit IP â€” same contract as the Android service
         exitJob?.cancel()
@@ -168,6 +181,24 @@ class KuvaVpnService @Inject constructor(
     private var proxyJob: Job? = null
     private val listeners = mutableListOf<java.net.ServerSocket>()
 
+    // PATCH 074o: live speed. The desktop counter proxy only wrote session
+    // totals - upSpeedBps/downSpeedBps stayed 0 (Android gets them from
+    // Tun2Socks.stats(), which does not exist on desktop). The sampler below
+    // diffs the cumulative counters once a second for ALL engines.
+    private val cntUp = java.util.concurrent.atomic.AtomicLong(0)
+    private val cntDown = java.util.concurrent.atomic.AtomicLong(0)
+    private var speedJob: Job? = null
+
+    // PATCH 074r: TUN-adapter byte source. With the full-system TUN up,
+    // browsing traffic enters through the KuvaTun adapter and NEVER touches
+    // the 10808 loopback listeners, so the counter proxy saw zero bytes and
+    // the live/cumulative cards stayed at 0 (Tun2Socks.stats() is a desktop
+    // no-op). Sampled once per tick with a single-shot PowerShell that has
+    // NO loop and NO dollar variables - and every failure path is logged.
+    private val tunUp = java.util.concurrent.atomic.AtomicLong(0)
+    private val tunDown = java.util.concurrent.atomic.AtomicLong(0)
+    @Volatile private var tunSampleLogged = false
+
     // PATCH 073: URnetwork engine path - the Go core serves a local SOCKS
     // (socksPort+40) whose connections dial through URnetwork providers;
     // xray stays the TUN owner and relays everything to that port.
@@ -176,11 +207,11 @@ class KuvaVpnService @Inject constructor(
         val urnet = com.kuva.vpn.di.DesktopGraph.graph.urnet
         val bin = EngineDirs.xrayBinary()
         if (bin == null) {
-            connectionRepo.setState(ConnectionState.Error("xray binary not found in engines/xray/"))
+            gset(ConnectionState.Error("xray binary not found in engines/xray/"))
             return
         }
         if (EngineDirs.urnetBinary() == null) {
-            connectionRepo.setState(ConnectionState.Error("urnet core not found in engines/urnet/"))
+            gset(ConnectionState.Error("urnet core not found in engines/urnet/"))
             return
         }
         val relayPort = s.socksPort + 40
@@ -199,19 +230,20 @@ val locJson = urnet.locationForCountry(android.content.Context(), s.urnetCountry
 com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), "[urnet] exit country: " + s.urnetCountry.ifBlank { "auto" } + " json=" + (locJson?.take(64) ?: "NULL"))
         
 if (!urnet.start(android.content.Context(), relayPort, locJson)) {
-            connectionRepo.setState(ConnectionState.Error(
+            gset(ConnectionState.Error(
                 "URnetwork core failed: " + (urnet.lastError ?: "unknown")))
-            notifier.notifyError("urnet core failed")
+            if (alive()) notifier.notifyError("urnet core failed")
             return
         }
+        com.kuva.vpn.core.engine.ConnectProgress.set(25)
         urnet.onExited = {
             com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), "[urnet] core exited")
         }
         if (!urnet.awaitSocksReady(90_000)) {
             urnet.stop()
-            connectionRepo.setState(ConnectionState.Error(
+            gset(ConnectionState.Error(
                 "URnetwork core did not become ready: " + (urnet.lastError ?: "timeout")))
-            notifier.notifyError("urnet failed")
+            if (alive()) notifier.notifyError("urnet failed")
             return
         }
         var tunDev: String? = null; var tunIp: String? = null
@@ -238,6 +270,7 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
             ),
         )
         com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), "config prepared (relay->urnet)")
+        com.kuva.vpn.core.engine.ConnectProgress.set(55)
         val controller = DesktopCoreController(object : com.kuva.vpn.core.engine.KuvaCoreCallback() {
             override fun onEmitStatus(p0: Long, p1: String?): Long {
                 p1?.let { com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), it) }
@@ -248,11 +281,12 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
         if (rc != 0L || !waitSocks(s.socksPort + 30, timeoutMs = 12_000)) {
             controller.stopLoop()
             urnet.stop()
-            connectionRepo.setState(ConnectionState.Error("xray core failed to start - see log viewer"))
-            notifier.notifyError("core failed")
+            gset(ConnectionState.Error("xray core failed to start - see log viewer"))
+            if (alive()) notifier.notifyError("core failed")
             return
         }
         this.controller = controller
+        com.kuva.vpn.core.engine.ConnectProgress.set(70)
         if (s.desktopTun) {
             val ok = tunManager.start(android.content.Context(), profile)
             if (!ok) com.kuva.vpn.core.engine.CoreLogStore.append(
@@ -320,8 +354,9 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
                 kotlinx.coroutines.delay(250)
             }
             if (controller != null) {
-                connectionRepo.setState(ConnectionState.Connected(profile.name, profile.id))
-                notifier.notifyConnected(profile.name)
+                com.kuva.vpn.core.engine.ConnectProgress.set(100)
+                gset(ConnectionState.Connected(profile.name, profile.id))
+                if (alive()) notifier.notifyConnected(profile.name)
             }
         }
         exitJob?.cancel()
@@ -339,8 +374,273 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
         startCounterProxy(s.socksPort, s.socksPort + 30, s.socksPort + 1, s.socksPort + 31)
     }
 
+    // PATCH 074c: Swift engine path - the Aether core serves a local SOCKS
+    // (socksPort+40) from the direct network (it bootstrap-scans itself),
+    // xray stays the TUN owner and relays everything to that port.
+    // Loop prevention lives in DesktopTunManager: swiftRoutes=true adds
+    // gateway routes for the Cloudflare WARP ranges BEFORE the /1 split
+    // (spike 2026-12-16 T3: without them aether found zero candidates).
+    private fun startSwiftsRelayVpn(profile: Profile) {
+        val s = settings.current
+        val swift = com.kuva.vpn.di.DesktopGraph.graph.swift
+        if (!swift.isAvailable(android.content.Context())) {
+            gset(ConnectionState.Error("swift core not found in engines/swift/"))
+            if (alive()) notifier.notifyError("swift failed")
+            return
+        }
+        // PATCH 074e: psiphon chain semantics - aether serves the psiphon
+        // exit on its OWN port; the main socks keeps the tunnel exit (spike:
+        // main=GB gool, psiphon-bind=ES). Chain mode must relay to the
+        // PSIPHON port so the user exit is psiphon; reverse keeps the warp
+        // exit on the main port (psiphon only carries the dial).
+        val corePort = s.socksPort + 40
+        val psiphonPort = s.socksPort + 42
+        val relayPort = if (s.swiftPsiphon && s.swiftPsiphonMode == "chain") psiphonPort else corePort
+        com.kuva.vpn.core.engine.CoreLogStore.append(
+            android.content.Context(), "[swift] starting core, local socks $relayPort")
+        com.kuva.vpn.core.engine.ConnectProgress.set(10)
+        // PATCH 074c: spike-proven profiles (2026-12-16): masque-h2 balanced
+        // default, wg fast path, gool with a foreign exit pin (!IR).
+        val args = mutableListOf<String>()
+        when (s.swiftTransport) {
+            "wireguard" -> {
+                args.add("--wg")
+            }
+            "gool" -> {
+                args.add("--gool"); args.add("--h2")
+                // PATCH 074g: a pinned country rides BOTH flags — --nat64
+                // restricts the scan to NAT64s there, --exit-loc enforces it
+                // through the finished tunnel (and rechecks every minute).
+                // Auto keeps the old !IR-any-foreign behavior.
+                val gc = s.goolCountry.uppercase()
+                if (gc in setOf("GB", "NL", "FI", "US")) {
+                    args.add("--nat64"); args.add(gc)
+                    args.add("--exit-loc"); args.add(gc)
+                } else {
+                    args.add("--exit-loc"); args.add("!IR")
+                }
+            }
+            else -> {
+                args.add("--masque")
+                if (s.swiftH3) args.add("--h3") else args.add("--h2")
+            }
+        }
+        // 074v: noize profile - auto keeps the spike-proven per-transport
+        // defaults (wg balanced, masque/gool firewall = the 074c matrix);
+        // anything else passes the user pick straight to --noize
+        when (s.swiftNoizeMode) {
+            "auto", "" -> when (s.swiftTransport) {
+                "wireguard" -> { args.add("--noize"); args.add("balanced") }
+                else -> { args.add("--noize"); args.add("firewall") }
+            }
+            else -> { args.add("--noize"); args.add(s.swiftNoizeMode) }
+        }
+        // 074u: user-selected aether scan mode (default balanced = old behavior)
+        args.add("--scan"); args.add(s.swiftScanMode)
+        args.add("-4")
+        if (s.swiftFragment && s.swiftTransport != "wireguard") args.add("--fragment")
+        if (s.swiftSni.isNotBlank() && s.swiftTransport == "masque") {
+            args.add("--masque-sni"); args.add(s.swiftSni)
+        }
+        if (s.swiftTransport != "masque") {
+            args.add("--keepalive"); args.add(s.swiftKeepalive.toString())
+        }
+        if (s.swiftPsiphon) {
+            args.add("--psiphon")
+            args.add("--psiphon-bind"); args.add("127.0.0.1:$psiphonPort")
+            if (s.swiftPsiphonMode == "reverse" && s.swiftTransport != "wireguard") {
+                args.add("--psiphon-reverse")
+            }
+            if (s.swiftPsiphonCountry.isNotBlank()) {
+                args.add("--psiphon-region"); args.add(s.swiftPsiphonCountry)
+            }
+        }
+        swift.onExited = {
+            com.kuva.vpn.core.engine.CoreLogStore.append(
+                android.content.Context(), "[swift] core exited")
+        }
+        swift.onGatePoisoned = {
+            com.kuva.vpn.core.engine.CoreLogStore.append(
+                android.content.Context(), "[swift] gate poisoned - fresh scan next start")
+            swift.clearGatewayCache(android.content.Context())
+        }
+        // PATCH 074d: scan progress must be VISIBLE - a 2-3 minute balanced
+        // scan looked dead from outside. The manager filters meaningful
+        // lines (hunting/candidate/validated/listening/exit/errors).
+        swift.onLine = { line ->
+            com.kuva.vpn.core.engine.CoreLogStore.append(
+                android.content.Context(), "[swift] $line")
+        }
+                // PATCH 074e2: aether's MAIN bind must always be the tunnel port;
+        // only the relay (xray outbound + exit-ip poll) picks psiphon in
+        // chain. Passing relayPort here bound the tunnel AND psiphon
+        // listeners to the same port -> os error 10048, instant death.
+        if (!swift.start(android.content.Context(), corePort, *args.toTypedArray())) {
+            gset(ConnectionState.Error("Swift core failed to start - see Swift log"))
+            if (alive()) notifier.notifyError("swift failed")
+            return
+        }
+        // aether validates the data plane BEFORE it exposes the socks port,
+        // so socks-ready == tunnel-ready (spike: validated, then listening).
+        com.kuva.vpn.core.engine.ConnectProgress.set(40)
+        if (!swift.awaitSocksReady(300_000)) {
+            swift.stop()
+            gset(ConnectionState.Error("Swift tunnel did not come up - see Swift log"))
+            if (alive()) notifier.notifyError("swift failed")
+            return
+        }
+        com.kuva.vpn.core.engine.ConnectProgress.set(60)
+        // PATCH 074e: chain mode - the user exit IS the psiphon layer;
+        // give it a window to become ready before declaring Connected
+        // (spike: psiphon was ready ~2s after the tunnel, from Iran).
+        if (s.swiftPsiphon && s.swiftPsiphonMode == "chain") {
+            val psDeadline = System.currentTimeMillis() + 120_000L
+            while (!swift.psiphonReady && System.currentTimeMillis() < psDeadline) {
+                Thread.sleep(500)
+            }
+            if (!swift.psiphonReady) {
+                swift.stop()
+                gset(ConnectionState.Error("Psiphon inside the tunnel did not become ready in time"))
+                if (alive()) notifier.notifyError("swift failed")
+                return
+            }
+            com.kuva.vpn.core.engine.CoreLogStore.append(
+                android.content.Context(), "[swift] psiphon ready, exit=" + swift.exitCountry + " " + swift.exitIp)
+        }
+        com.kuva.vpn.core.engine.CoreLogStore.append(
+            android.content.Context(),
+            "[swift] core ready, exit=" + swift.exitCountry + " " + swift.exitIp)
+        com.kuva.vpn.core.engine.ConnectProgress.set(70)
+        var tunDev: String? = null; var tunIp: String? = null
+        if (s.desktopTun) { val p = tunManager.planTun(); tunDev = p.first; tunIp = p.second }
+        val cfg = XrayConfigBuilder.build(
+            profile,
+            XrayConfigBuilder.Options(
+                tunDevice = tunDev, tunIp = tunIp,
+                socksPort = s.socksPort + 30,
+                httpPort = s.socksPort + 31,
+                // PATCH 073i lesson: relay paths must use DoH on 443
+                dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s.customDns else "https://1.1.1.1/dns-query"),
+                bypassLan = s.bypassLan,
+                bypassIran = s.bypassIran,
+                logDir = File(android.content.DesktopCtx.cache, "logs").absolutePath,
+                relaySocksPort = relayPort,
+            ),
+        )
+        com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), "config prepared (relay->swift)")
+        com.kuva.vpn.core.engine.ConnectProgress.set(75)
+        val controller = DesktopCoreController(object : com.kuva.vpn.core.engine.KuvaCoreCallback() {
+            override fun onEmitStatus(p0: Long, p1: String?): Long {
+                p1?.let { com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), it) }
+                return 0
+            }
+        })
+        val rc = controller.startLoop(cfg, -1)
+        if (rc != 0L || !waitSocks(s.socksPort + 30, timeoutMs = 12_000)) {
+            controller.stopLoop()
+            swift.stop()
+            gset(ConnectionState.Error("xray core failed to start - see log viewer"))
+            if (alive()) notifier.notifyError("core failed")
+            return
+        }
+        this.controller = controller
+        com.kuva.vpn.core.engine.ConnectProgress.set(85)
+        if (s.desktopTun) {
+            // PATCH 074f: in reverse mode the psiphon carrier dials out DIRECTLY -
+        // its remote IPs must be host-routed or the /1 rows kill the carrier.
+        val psCarrier = s.swiftPsiphon && s.swiftPsiphonMode == "reverse"
+        val ok = tunManager.start(android.content.Context(), profile, swiftRoutes = true, psiphonCarrier = psCarrier)
+            if (!ok) com.kuva.vpn.core.engine.CoreLogStore.append(
+                android.content.Context(), "[tun] enable failed - proxy mode continues")
+        }
+        com.kuva.vpn.core.engine.ConnectProgress.set(100)
+        gset(ConnectionState.Connected(profile.name, profile.id))
+        if (alive()) notifier.notifyConnected(profile.name)
+        exitJob?.cancel()
+        exitJob = serviceScope.launch {
+            var info = exitIpChecker.lookup(s.socksPort)
+            var tries = 0
+            while (info == null && isActive && tries < 12) {
+                delay(10_000)
+                info = exitIpChecker.lookup(s.socksPort)
+                tries++
+            }
+            if (info != null) connectionRepo.setExitIp(info)
+        }
+        statsCollector.start()
+        startCounterProxy(s.socksPort, s.socksPort + 30, s.socksPort + 1, s.socksPort + 31)
+    }
+
     private fun startCounterProxy(extSocks: Int, coreSocks: Int, extHttp: Int, coreHttp: Int) {
         stopCounterProxy()
+        cntUp.set(0); cntDown.set(0)
+        tunUp.set(0); tunDown.set(0)
+        // PATCH 074o: per-second sampler -> LiveStats speeds for the cards
+        speedJob = serviceScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            var lastUp = 0L; var lastDown = 0L
+            var lastTunUp = 0L; var lastTunDown = 0L
+            tunSampleLogged = false
+            while (isActive) {
+                kotlinx.coroutines.delay(1000)
+                // PATCH 074r: single-shot sample, no persistent loop, no
+                // dollar signs in the command (074q's loop died invisibly).
+                // CSV row: "KuvaTun55780","634564091","692210983"
+                if (settings.current.engineMode != "urnet") {
+                    runCatching {
+                        // PATCH 074s: culture-proof output - one plain line
+                        // "<sent> <recv>". ConvertTo-Csv was delimiter-locale
+                        // dependent (fa-IR can emit ';') and the parser died.
+                        // \$_ is the correct single Kotlin escape for a
+                        // literal dollar (074q accidentally doubled it).
+                        val ps = "Get-NetAdapterStatistics -Name 'KuvaTun*' | " +
+                            "Select-Object -First 1 | ForEach-Object { " +
+                            "[string][int64]\$_.SentBytes + ' ' + [string][int64]\$_.ReceivedBytes }"
+                        val p = ProcessBuilder(
+                            "powershell", "-NoProfile", "-Command", ps,
+                        ).redirectErrorStream(true).start()
+                        val outTxt = p.inputStream.bufferedReader().readText().trim()
+                        if (!p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS)) p.destroy()
+                        val cells = outTxt.split(Regex("\\s+"))
+                        val snt = cells.getOrNull(0)?.toLongOrNull()
+                        val rcv = cells.getOrNull(1)?.toLongOrNull()
+                        if (snt != null && rcv != null) {
+                            tunUp.set(snt); tunDown.set(rcv)
+                            if (!tunSampleLogged && (snt > 0 || rcv > 0)) {
+                                tunSampleLogged = true
+                                com.kuva.vpn.core.engine.CoreLogStore.append(
+                                    android.content.Context(),
+                                    "[stats] tun adapter live: sent=" + snt + " recv=" + rcv)
+                            }
+                        } else if (!tunSampleLogged) {
+                            com.kuva.vpn.core.engine.CoreLogStore.append(
+                                android.content.Context(),
+                                "[stats] tun sampler raw: [" + outTxt.take(160) + "]")
+                        }
+                    }.onFailure {
+                        com.kuva.vpn.core.engine.CoreLogStore.append(
+                            android.content.Context(),
+                            "[stats] tun sampler error: " + (it.message ?: "?"))
+                    }
+                }
+                // speed = proxy-path bytes + TUN-adapter bytes (disjoint paths)
+                val up = cntUp.get() + tunUp.get()
+                val down = cntDown.get() + tunDown.get()
+                val dUp = (up - lastUp).coerceAtLeast(0)
+                val dDown = (down - lastDown).coerceAtLeast(0)
+                lastUp = up; lastDown = down
+                // totals: ONLY the TUN share here - the proxy share is
+                // accumulated per-chunk inside pipe()
+                val tUp = tunUp.get(); val tDown = tunDown.get()
+                val dTU = (tUp - lastTunUp).coerceAtLeast(0)
+                val dTD = (tDown - lastTunDown).coerceAtLeast(0)
+                lastTunUp = tUp; lastTunDown = tDown
+                connectionRepo.updateStats {
+                    it.copy(upSpeedBps = dUp, downSpeedBps = dDown,
+                        totalUpBytes = it.totalUpBytes + dTU,
+                        totalDownBytes = it.totalDownBytes + dTD)
+                }
+            }
+        }
         proxyJob = serviceScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             for ((ext, core) in listOf(extSocks to coreSocks, extHttp to coreHttp)) {
                 launch {
@@ -361,7 +661,15 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
 
     private fun stopCounterProxy() {
         proxyJob?.cancel(); proxyJob = null
+        speedJob?.cancel(); speedJob = null
         synchronized(listeners) { listeners.forEach { runCatching { it.close() } }; listeners.clear() }
+        // sampler is gone - blank the speed tiles so they never freeze on the
+        // last value; session totals are NOT touched here
+        cntUp.set(0); cntDown.set(0)
+        tunUp.set(0); tunDown.set(0)
+        runCatching {
+            connectionRepo.updateStats { it.copy(upSpeedBps = 0, downSpeedBps = 0) }
+        }
     }
 
     /** Bidirectional raw pump with live byte accounting. */
@@ -369,6 +677,7 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
         val core = java.net.Socket("127.0.0.1", corePort)
         val up = longArrayOf(0); val down = longArrayOf(0)
         val add = { d: Long, upDir: Boolean ->
+            if (upDir) cntUp.addAndGet(d) else cntDown.addAndGet(d)
             connectionRepo.updateStats {
                 if (upDir) it.copy(totalUpBytes = it.totalUpBytes + d)
                 else it.copy(totalDownBytes = it.totalDownBytes + d)
@@ -416,8 +725,11 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
     }
 
     fun stopCore() {
+        com.kuva.vpn.core.engine.ConnectProgress.clear()
         // PATCH 073: the URnetwork core is a child process - kill it too
         runCatching { com.kuva.vpn.di.DesktopGraph.graph.urnet.stop() }
+        // PATCH 074c: the Aether core is a child process too - kill it
+        runCatching { com.kuva.vpn.di.DesktopGraph.graph.swift.stop() }
         exitJob?.cancel()
         stopCounterProxy()
         controller?.stopLoop()
@@ -441,9 +753,31 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
 
         @Volatile private var connecting = false
 
+        // PATCH 074n: generation counter. start() hands every attempt a
+        // number; stop() bumps it. A stopped attempt can never publish
+        // Connected/Error afterwards (the gray-button-then-connects bug).
+        @Volatile private var sessionEpoch = 0L
+
         // PATCH 061: a start request that arrived during an in-flight
         // attempt; the running worker drains it after finishing.
         private val pendingStart = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        // PATCH 074p: ONE worker for the whole network lifecycle. Teardown
+        // and connect run on the same thread, so a reconnect always waits
+        // for the previous session's teardown to finish - they can never
+        // overlap again (the 074n async stop could wake up mid-NEW-session
+        // and wipe its stats tiles / kill its xray and adapter).
+        private val netExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "kuva-net").apply { isDaemon = true }
+        }
+
+        // PATCH 074c: configless engines (urnet, swift) need no user profile.
+        // Lives in the companion: the two call sites below are static context.
+        private fun placeholderProfile(mode: String) = Profile(
+            scope = Profile.Scope.PERSONAL,
+            name = if (mode == "urnet") "URnetwork" else "Kuva Swift",
+            protocol = Profile.Protocol.SOCKS, address = "127.0.0.1", port = 9,
+        )
 
         fun start(context: Context) {
             // resolve the selected profile and bring the core up
@@ -468,8 +802,13 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
                 return
             }
             connecting = true
-            Thread {
+            // PATCH 074n: every attempt gets a generation; stop() bumps the
+            // epoch so a stopped attempt can never publish Connected/Error
+            val my = ++sessionEpoch
+            svc.myEpoch = my
+            netExec.execute {
                 try {
+                    if (my != sessionEpoch) return@execute
                     kotlinx.coroutines.runBlocking {
                         // PATCH 073e: URnetwork needs no user config - a placeholder profile
                         // drives the engine dispatch (startUrnetsRelayVpn ignores its content).
@@ -477,45 +816,55 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
                         
 val profile = g.profileRepository.getSelected() ?: if (
                         
-    g.settingsRepository.current.engineMode == "urnet"
+    g.settingsRepository.current.engineMode == "urnet" || g.settingsRepository.current.engineMode == "swift"
                         ) {
-                            Profile(scope = Profile.Scope.PERSONAL, name = "URnetwork", protocol = Profile.Protocol.SOCKS, address = "127.0.0.1", port = 9)
+                            placeholderProfile(g.settingsRepository.current.engineMode)
                         } else {
                         
-    g.connectionRepository.setState(ConnectionState.Error("no selected profile"))
+    if (my == sessionEpoch) g.connectionRepository.setState(ConnectionState.Error("no selected profile"))
                             return@runBlocking
                         }
                         svc.startVpn(profile)
                     }
                 } catch (e: Exception) {
-                    g.connectionRepository.setState(ConnectionState.Error("connect failed: ${e.message}"))
+                    if (my == sessionEpoch) g.connectionRepository.setState(ConnectionState.Error("connect failed: ${e.message}"))
                 }
                 // PATCH 061: a switch requested while this attempt was
                 // running got queued - run it now so the user's chosen
                 // profile wins without a second tap.
                 try {
-                    while (pendingStart.compareAndSet(true, false)) {
+                    while (my == sessionEpoch && pendingStart.compareAndSet(true, false)) {
                         kotlinx.coroutines.runBlocking {
                             // PATCH 073e: same placeholder rule for a queued switch
                             
-val p2 = g.profileRepository.getSelected() ?: if (g.settingsRepository.current.engineMode == "urnet") 
-Profile(scope = Profile.Scope.PERSONAL, name = "URnetwork", protocol = Profile.Protocol.SOCKS, address = "127.0.0.1", port = 9)
+val p2 = g.profileRepository.getSelected() ?: if (g.settingsRepository.current.engineMode == "urnet" || g.settingsRepository.current.engineMode == "swift") 
+placeholderProfile(g.settingsRepository.current.engineMode)
  else return@runBlocking
                             svc.startVpn(p2)
                         }
                     }
                 } catch (e: Exception) {
-                    g.connectionRepository.setState(ConnectionState.Error("switch failed: ${e.message}"))
+                    if (my == sessionEpoch) g.connectionRepository.setState(ConnectionState.Error("switch failed: ${e.message}"))
                 } finally {
                     connecting = false
                 }
-            }.apply { name = "kuva-connect" }.start()
+            }
         }
         fun stop(context: Context) {
-            instance?.stopCore()
+            // PATCH 074n: publish Disconnected FIRST (instant button flip),
+            // bump the epoch so the in-flight connect worker can never
+            // publish Connected/Error afterwards, and push the slow teardown
+            // (the CIM stale-core kill alone takes seconds) to a worker so
+            // stop() returns immediately.
+            sessionEpoch += 1
             val g = com.kuva.vpn.di.DesktopGraph.graph
+            runCatching { g.connectionRepository.clearExitIp() }
             g.connectionRepository.setState(ConnectionState.Disconnected)
             g.notifier.notifyDisconnected()
+            // PATCH 074p: serialized with connect on netExec - a reconnect
+            // started right after stop waits here until the old teardown
+            // (CIM stale-core kill included) is fully done.
+            netExec.execute { instance?.stopCore() }
         }
     }
 }

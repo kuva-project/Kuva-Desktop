@@ -128,6 +128,9 @@ fun DashboardScreen(
     val swiftPsiphonMode by viewModel.swiftPsiphonMode.collectAsStateWithLifecycle()
     // patch 357: swift transport (masque / wireguard / gool)
     val swiftTransport by viewModel.swiftTransport.collectAsStateWithLifecycle()
+    // PATCH 074g: preferred gool exit country ("" = Auto / any non-IR)
+    val goolCountry by viewModel.goolCountry.collectAsStateWithLifecycle()
+    var showGoolCountrySheet by remember { mutableStateOf(false) }
 
     // back on the dashboard opens the exit popup: Exit / Keep in background / Cancel
     var showExitDialog by remember { mutableStateOf(false) }
@@ -231,6 +234,49 @@ fun DashboardScreen(
         }
     }
 
+    // PATCH 074g: gool exit-country sheet — the gool exit IS the NAT64's
+    // country and the auto pool is exactly NL GB FI US (aether --help).
+    if (showGoolCountrySheet) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showGoolCountrySheet = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    if (isFa) "کشور خروج (گول)" else "Server Location",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    listOf("", "GB", "NL", "FI", "US").forEach { cc ->
+                        // PATCH 074h: DRAWN flags (leadingCc) — flag emoji
+                        // does not render on Windows (073w lesson)
+                        SheetRow(
+                            selected = goolCountry == cc,
+                            label = if (cc.isBlank())
+                                (if (isFa) "خودکار (غیرایرانی)" else "Auto (any non-IR)")
+                            else psiphonCountryName(cc, isFa),
+                            leading = if (cc.isBlank()) "\uD83C\uDF0D" else "",
+                            leadingCc = cc,
+                            gold = Gold,
+                        ) {
+                            viewModel.setGoolCountryWithRestart(cc)
+                            showGoolCountrySheet = false
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
     if (showUrCountrySheet) {
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showUrCountrySheet = false }) {
             Column(
@@ -239,7 +285,8 @@ fun DashboardScreen(
                     .padding(horizontal = 22.dp, vertical = 8.dp)
             ) {
                 Text(
-                    stringResource(R.string.ur_exit_country),
+                    // PATCH 074i: English label is "Server Location" (user)
+                    if (isFa) stringResource(R.string.ur_exit_country) else "Server Location",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -472,7 +519,7 @@ fun DashboardScreen(
             ) {
                 Image(
                     painter = painterResource(if (isFa) R.drawable.ic_lang_fa else R.drawable.ic_lang_en),
-                    contentDescription = if (isFa) "ÙØ§Ø±Ø³ÛŒ" else "English",
+                    contentDescription = if (isFa) "فارسی" else "English",
                     modifier = Modifier.size(36.dp),   // DESKTOP: lang icon only
                 )
             }
@@ -522,7 +569,7 @@ fun DashboardScreen(
         // its colours are untouched.
         androidx.compose.animation.Crossfade(targetState = swiftTransport, label = "statusX") { _ ->
         // 358-e: when the XRAY engine is active, the connected label names
-        // the engine (Ù…ØªØµÙ„ - Ø§ÛŒÚ©Ø³ Ø±ÛŒ) instead of the transport â€” the
+        // the engine (متصل - ایکس ری) instead of the transport â€” the
         // transport pill lives inside the Swift card and doesn't apply to Xray
         val statusEngine = viewModel.engineMode.collectAsState().value
         Text(
@@ -567,6 +614,33 @@ fun DashboardScreen(
             )
         }
 
+        // patch 079: connecting feedback for xray/urnet - DETERMINATE 0-100
+        // bar driven by the service's ConnectProgress stages; falls back to
+        // indeterminate when no stage info exists. Swift keeps its own
+        // scan-percent bar below.
+        if (state is ConnectionState.Connecting) {
+            val pct = viewModel.connectPct.collectAsState().value
+            Spacer(Modifier.height(6.dp))
+            if (pct != null) {
+                LinearProgressIndicator(
+                    progress = { pct / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth(0.6f)
+                        .height(4.dp),
+                    color = StatusOrange,
+                    trackColor = StatusOrange.copy(alpha = 0.15f),
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth(0.6f)
+                        .height(4.dp),
+                    color = StatusOrange,
+                    trackColor = StatusOrange.copy(alpha = 0.15f),
+                )
+            }
+        }
+
         // Swift scan feedback: "searching for routeâ€¦" + thin progress bar.
         // Xray's plain Connectingâ€¦ stays exactly as it was.
         if (state is ConnectionState.SwiftConnecting) {
@@ -605,10 +679,15 @@ fun DashboardScreen(
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             // 358-a: compact 240dp pill, centered â€” full-width stretched the
             // two labels too far apart and overpowered the dashboard
-            Box(
+            // PATCH 074k: the engine capsule tracks the window width -
+            // 75% of the content span (about the old 300dp at the default
+            // 440dp window), growing as the user widens the window,
+            // capped at 460dp so it never gets comically wide
+            BoxWithConstraints(
                 Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
+                val pillWidth = (maxWidth * 0.75f).coerceAtMost(460.dp).coerceAtLeast(300.dp)
                 KuvaPill(
                     slots = listOf(
                         "xray" to stringResource(R.string.engine_xray),
@@ -625,7 +704,7 @@ fun DashboardScreen(
                             viewModel.setEngineMode(mode)
                         }
                     },
-                    width = 300.dp,
+                    width = pillWidth,
                     swipeEnabled = true,
                 )
             }
@@ -730,6 +809,9 @@ fun DashboardScreen(
                 isFa = isFa,
                 mode = swiftPsiphonMode,
                 transport = swiftTransport,
+                // PATCH 074g: gool replaces the psiphon rows with the picker
+                goolCountry = goolCountry,
+                onPickGoolCountry = { showGoolCountrySheet = true },
                 onPickTransport = { viewModel.setSwiftTransportWithRestart(it) },
                 onToggle = { viewModel.setSwiftPsiphonWithRestart(!swiftPsiphon) },
                 // tap cycles chain <-> reverse (a live connection restarts)
@@ -750,6 +832,7 @@ fun DashboardScreen(
                 country = urCountryPicked,
                 countryLabel = urDisplayLabel(urCountries, urCountryPicked, isFa),
                 onPickCountry = { showUrCountrySheet = true },
+                isFa = isFa,
             )
             Spacer(Modifier.height(10.dp))
         }
@@ -1067,7 +1150,7 @@ private fun ProviderDotsRow(
         Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)) {
             repeat(shown) { i ->
                 val isConnected = i < connected
-                // patch 394: Â«Ø¯Ø± Ø­Ø§Ù„ Ø¨Ø±Ø±Ø³ÛŒÂ» = the window's REAL evaluating
+                // patch 394: «در حال بررسی» = the window's REAL evaluating
                 // providers, the span right after the connected ones; the
                 // staggered reveal (387) and two-green rule (388) are gone â€”
                 // the window itself forms gradually, data drives the colors
@@ -1116,14 +1199,14 @@ private fun urDisplayLabel(
     picked: String,
     fa: Boolean,
 ): String {
-    if (picked.isBlank()) return if (fa) "Ø®ÙˆØ¯Ú©Ø§Ø±" else "Auto"
+    if (picked.isBlank()) return if (fa) "خودکار" else "Auto"
     val fromUr = list?.firstOrNull { it.cc == picked }?.name
     return urCountryName(picked, fromUr, fa)
 }
 
 private fun urCountryName(cc: String, fromUr: String?, fa: Boolean): String {
     // 378: full names in BOTH languages â€” psiphonCountryName maps cc to
-    // "Austria"/"Ø§ØªØ±ÛŒØ´" for the whole known list; UR sometimes ships a bare
+    // "Austria"/"اتریش" for the whole known list; UR sometimes ships a bare
     // lowercase code as the country name, never show that raw
     psiphonCountryName(cc, fa).takeIf { it != cc }?.let { return it }
     if (!fromUr.isNullOrBlank() && fromUr.length > 2) return fromUr
@@ -1174,7 +1257,7 @@ private fun UrCard(
                 label = stringResource(R.string.ur_stage_register),
                 done = provTotal > 0 || connectedNow, active = !connectedNow && provTotal == 0,
             )
-            // patch 393-b: Â«Û³ Ø¯Ø± Ø­Ø§Ù„ Ø¨Ø±Ø±Ø³ÛŒ - Û· ÙˆØµÙ„Â» â€” bilingual via
+            // patch 393-b: «۳ در حال بررسی - ۷ وصل» â€” bilingual via
             // resources; the evaluating part drops when zero
             val evalNow = provEvaluating
             val evalTxt = if (evalNow > 0) stringResource(R.string.ur_stage_eval, evalNow) else null
@@ -1218,6 +1301,8 @@ private fun UrCountryCard(
     country: String,
     countryLabel: String,
     onPickCountry: () -> Unit,
+    // PATCH 074i: English label is "Server Location" (user)
+    isFa: Boolean = false,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1239,7 +1324,7 @@ private fun UrCountryCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                stringResource(R.string.ur_exit_country),
+                if (isFa) stringResource(R.string.ur_exit_country) else "Server Location",
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -1562,6 +1647,9 @@ private fun PsiphonCard(
     onToggle: () -> Unit,
     onPickMode: () -> Unit,
     onPickCountry: () -> Unit,
+    // PATCH 074g: gool exit-country picker state + callback
+    goolCountry: String = "",
+    onPickGoolCountry: () -> Unit = {},
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1583,6 +1671,75 @@ private fun PsiphonCard(
             }
 
             Spacer(Modifier.height(12.dp))
+            // PATCH 074g: on gool the exit is the NAT64's country and gool
+            // already guarantees a non-IR exit, so the psiphon rows make no
+            // sense here — show the exit-country picker instead.
+            if (transport == "gool") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // PATCH 074j: 112dp is the PSIPHON title width —
+                    // "Server Location" wrapped to two lines inside it.
+                    Row(
+                        Modifier.width(150.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (isFa) "کشور خروج" else "Server Location",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clickable(onClick = onPickGoolCountry),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // PATCH 074h: drawn flag (CountryFlag), emoji never
+                        // renders on Windows; globe emoji is fine
+                        if (goolCountry.isBlank()) {
+                            Text(
+                                "\uD83C\uDF0D " + (if (isFa) "خودکار (غیرایرانی)" else "Auto (any non-IR)"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = GoldLight,
+                                maxLines = 1,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.basicMarquee(
+                                    iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                com.kuva.vpn.ui.common.CountryFlag(
+                                    iso = goolCountry, width = 21.dp, height = 15.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    psiphonCountryName(goolCountry, isFa),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = GoldLight,
+                                    maxLines = 1,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.basicMarquee(
+                                        iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (isFa)
+                        "خروج گول از NAT64 همین کشور می‌گذرد؛ اگر در دسترس نباشد اتصال طولانی‌تر می‌کشد یا ممکن است برقرار نشود."
+                    else
+                        "Gool exits through this country's NAT64; if unavailable, connecting takes longer or may fail.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
             // 357-g: title back INLINE with the toggles (original two-half
             // layout): "Psiphon  â— Off" right half, country chip left half
             // 358-c: BOTH psiphon rows share the SAME fixed 112dp title
@@ -1657,8 +1814,8 @@ private fun PsiphonCard(
             // with wg (needs_udp_to_warp); chain stays available on EVERY
             // transport. Dimmed while the psiphon layer is OFF.
             // 358-f: two distinct dimmed states â€” wireguard is a REAL lock
-            // (Â«Ù‚ÙÙ„Â»), psiphon-off is merely inactive: gray + untappable but
-            // still showing the LAST chosen mode (Ø±ÙˆØ´Ù†/Ø®Ø§Ù…ÙˆØ´)
+            // («قفل»), psiphon-off is merely inactive: gray + untappable but
+            // still showing the LAST chosen mode (روشن/خاموش)
             val wgLocked = transport == "wireguard"
             val reverseLocked = wgLocked || !on
             val reverseOn = mode == "reverse" && on
@@ -1719,18 +1876,22 @@ private fun PsiphonCard(
                     ),
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                stringResource(
-                    when (transport) {
-                        "wireguard" -> R.string.transport_note_wg
-                        "gool" -> R.string.transport_note_gool
-                        else -> R.string.transport_note_masque
-                    }
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            }
+            // PATCH 074h: the chain/reverse note is meaningless on gool —
+            // the gool branch above already shows the exit-country note
+            if (transport != "gool") {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(
+                        when (transport) {
+                            "wireguard" -> R.string.transport_note_wg
+                            else -> R.string.transport_note_masque
+                        }
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -1969,34 +2130,34 @@ private fun flagOf(cc: String): String = try {
 } catch (_: Exception) { "" }
 
 private fun psiphonCountryName(cc: String, fa: Boolean = false): String = when (cc) {
-    "" -> if (fa) "Ø®ÙˆØ¯Ú©Ø§Ø±" else "Auto"
-    "AT" -> if (fa) "Ø§ØªØ±ÛŒØ´" else "Austria"
-    "AU" -> if (fa) "Ø§Ø³ØªØ±Ø§Ù„ÛŒØ§" else "Australia"
-    "BE" -> if (fa) "Ø¨Ù„Ú˜ÛŒÚ©" else "Belgium"
-    "CA" -> if (fa) "Ú©Ø§Ù†Ø§Ø¯Ø§" else "Canada"
-    "CH" -> if (fa) "Ø³ÙˆØ¦ÛŒØ³" else "Switzerland"
-    "CZ" -> if (fa) "Ú†Ú©" else "Czechia"
-    "DE" -> if (fa) "Ø¢Ù„Ù…Ø§Ù†" else "Germany"
-    "DK" -> if (fa) "Ø¯Ø§Ù†Ù…Ø§Ø±Ú©" else "Denmark"
-    "ES" -> if (fa) "Ø§Ø³Ù¾Ø§Ù†ÛŒØ§" else "Spain"
-    "FI" -> if (fa) "ÙÙ†Ù„Ø§Ù†Ø¯" else "Finland"
-    "FR" -> if (fa) "ÙØ±Ø§Ù†Ø³Ù‡" else "France"
-    "GB" -> if (fa) "Ø¨Ø±ÛŒØªØ§Ù†ÛŒØ§" else "United Kingdom"
-    "ID" -> if (fa) "Ø§Ù†Ø¯ÙˆÙ†Ø²ÛŒ" else "Indonesia"
-    "IE" -> if (fa) "Ø§ÛŒØ±Ù„Ù†Ø¯" else "Ireland"
-    "IN" -> if (fa) "Ù‡Ù†Ø¯" else "India"
-    "IT" -> if (fa) "Ø§ÛŒØªØ§Ù„ÛŒØ§" else "Italy"
-    "JP" -> if (fa) "Ú˜Ø§Ù¾Ù†" else "Japan"
-    "KR" -> if (fa) "Ú©Ø±Ù‡â€ŒÛŒ Ø¬Ù†ÙˆØ¨ÛŒ" else "South Korea"
-    "LT" -> if (fa) "Ù„ÛŒØªÙˆØ§Ù†ÛŒ" else "Lithuania"
-    "NL" -> if (fa) "Ù‡Ù„Ù†Ø¯" else "Netherlands"
-    "NO" -> if (fa) "Ù†Ø±ÙˆÚ˜" else "Norway"
-    "PL" -> if (fa) "Ù„Ù‡Ø³ØªØ§Ù†" else "Poland"
-    "RO" -> if (fa) "Ø±ÙˆÙ…Ø§Ù†ÛŒ" else "Romania"
-    "RS" -> if (fa) "ØµØ±Ø¨Ø³ØªØ§Ù†" else "Serbia"
-    "SE" -> if (fa) "Ø³ÙˆØ¦Ø¯" else "Sweden"
-    "SG" -> if (fa) "Ø³Ù†Ú¯Ø§Ù¾ÙˆØ±" else "Singapore"
-    "US" -> if (fa) "Ø§ÛŒØ§Ù„Ø§Øª Ù…ØªØ­Ø¯Ù‡" else "United States"
+    "" -> if (fa) "خودکار" else "Auto"
+    "AT" -> if (fa) "اتریش" else "Austria"
+    "AU" -> if (fa) "استرالیا" else "Australia"
+    "BE" -> if (fa) "بلژیک" else "Belgium"
+    "CA" -> if (fa) "کانادا" else "Canada"
+    "CH" -> if (fa) "سوئیس" else "Switzerland"
+    "CZ" -> if (fa) "چک" else "Czechia"
+    "DE" -> if (fa) "آلمان" else "Germany"
+    "DK" -> if (fa) "دانمارک" else "Denmark"
+    "ES" -> if (fa) "اسپانیا" else "Spain"
+    "FI" -> if (fa) "فنلاند" else "Finland"
+    "FR" -> if (fa) "فرانسه" else "France"
+    "GB" -> if (fa) "بریتانیا" else "United Kingdom"
+    "ID" -> if (fa) "اندونزی" else "Indonesia"
+    "IE" -> if (fa) "ایرلند" else "Ireland"
+    "IN" -> if (fa) "هند" else "India"
+    "IT" -> if (fa) "ایتالیا" else "Italy"
+    "JP" -> if (fa) "ژاپن" else "Japan"
+    "KR" -> if (fa) "کره‌ی جنوبی" else "South Korea"
+    "LT" -> if (fa) "لیتوانی" else "Lithuania"
+    "NL" -> if (fa) "هلند" else "Netherlands"
+    "NO" -> if (fa) "نروژ" else "Norway"
+    "PL" -> if (fa) "لهستان" else "Poland"
+    "RO" -> if (fa) "رومانی" else "Romania"
+    "RS" -> if (fa) "صربستان" else "Serbia"
+    "SE" -> if (fa) "سوئد" else "Sweden"
+    "SG" -> if (fa) "سنگاپور" else "Singapore"
+    "US" -> if (fa) "ایالات متحده" else "United States"
     else -> cc
 }
 
@@ -2028,9 +2189,9 @@ private fun isoFromCountryName(name: String?): String? {
  */
 /** patch 357: localized transport name for the status/engine rows. */
 private fun transportLabel(t: String, fa: Boolean): String = when (t) {
-    "wireguard" -> if (fa) "ÙˆØ§ÛŒØ±Ú¯Ø§Ø±Ø¯" else "WireGuard"
-    "gool" -> if (fa) "Ú¯ÙˆÙ„" else "Gool"
-    else -> if (fa) "Ù…Ø§Ø³Ú©" else "MASQUE"
+    "wireguard" -> if (fa) "وایرگارد" else "WireGuard"
+    "gool" -> if (fa) "گول" else "Gool"
+    else -> if (fa) "ماسک" else "MASQUE"
 }
 
 /**
@@ -2040,12 +2201,12 @@ private fun transportLabel(t: String, fa: Boolean): String = when (t) {
  * Gool: WARP inside MASQUE; psiphon chain/reverse wrap the whole thing.
  */
 private fun routeLabel(t: String, psiOn: Boolean, psiMode: String, fa: Boolean): String {
-    val warp = if (fa) "ÙˆØ§Ø±Ù¾" else "WARP"
-    val psi = if (fa) "Ø³Ø§ÛŒÙÙˆÙ†" else "Psiphon"
+    val warp = if (fa) "وارپ" else "WARP"
+    val psi = if (fa) "سایفون" else "Psiphon"
     val arrow = if (fa) "\u2190" else "\u2192"
     return when {
         t == "wireguard" && !psiOn -> warp
-        t == "wireguard" && psiMode == "chain" -> if (fa) "ÙˆØ§Ø±Ù¾ \u2190 Ø³Ø§ÛŒÙÙˆÙ†" else "WARP \u2192 Psiphon"
+        t == "wireguard" && psiMode == "chain" -> if (fa) "وارپ \u2190 سایفون" else "WARP \u2192 Psiphon"
         t == "wireguard" -> warp
         // 358-l: gool labels = rule B (user-approved FINAL): flow reading,
         // EXIT LAST â€” traffic enters from the right, exits from the left.
@@ -2053,12 +2214,12 @@ private fun routeLabel(t: String, psiOn: Boolean, psiMode: String, fa: Boolean):
         //   chain:    MASQUE -> WARP (WG) -> Psiphon exit (psiphon inside tunnel)
         //   reverse:  Psiphon dial -> MASQUE -> WARP (WG) exit (exit stays WARP)
         // Single-line, standard marquee (InfoRow back to original form).
-        t == "gool" && !psiOn -> if (fa) "Ù…Ø§Ø³Ú© \u2190 ÙˆØ§Ø±Ù¾ (ÙˆØ§ÛŒØ±Ú¯Ø§Ø±Ø¯)" else "MASQUE \u2192 WARP (WG)"
-        t == "gool" && psiMode == "chain" -> if (fa) "Ù…Ø§Ø³Ú© \u2190 ÙˆØ§Ø±Ù¾ (ÙˆØ§ÛŒØ±Ú¯Ø§Ø±Ø¯) \u2190 Ø³Ø§ÛŒÙÙˆÙ†" else "MASQUE \u2192 WARP (WG) \u2192 Psiphon"
-        t == "gool" -> if (fa) "Ø³Ø§ÛŒÙÙˆÙ† \u2190 Ù…Ø§Ø³Ú© \u2190 ÙˆØ§Ø±Ù¾ (ÙˆØ§ÛŒØ±Ú¯Ø§Ø±Ø¯)" else "Psiphon \u2192 MASQUE \u2192 WARP (WG)"
+        t == "gool" && !psiOn -> if (fa) "ماسک \u2190 وارپ (وایرگارد)" else "MASQUE \u2192 WARP (WG)"
+        t == "gool" && psiMode == "chain" -> if (fa) "ماسک \u2190 وارپ (وایرگارد) \u2190 سایفون" else "MASQUE \u2192 WARP (WG) \u2192 Psiphon"
+        t == "gool" -> if (fa) "سایفون \u2190 ماسک \u2190 وارپ (وایرگارد)" else "Psiphon \u2192 MASQUE \u2192 WARP (WG)"
         !psiOn -> warp
-        psiMode == "chain" -> if (fa) "ÙˆØ§Ø±Ù¾ \u2190 Ø³Ø§ÛŒÙÙˆÙ†" else "WARP \u2192 Psiphon"
-        else -> if (fa) "Ø³Ø§ÛŒÙÙˆÙ† \u2190 ÙˆØ§Ø±Ù¾" else "Psiphon \u2192 WARP"
+        psiMode == "chain" -> if (fa) "وارپ \u2190 سایفون" else "WARP \u2192 Psiphon"
+        else -> if (fa) "سایفون \u2190 وارپ" else "Psiphon \u2192 WARP"
     }
 }
 

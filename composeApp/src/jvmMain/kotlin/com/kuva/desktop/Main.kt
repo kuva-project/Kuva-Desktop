@@ -58,8 +58,18 @@ fun main() = application {
         )
         for (n in names) {
             val dst = File(engRoot, n)
-            val src = Thread.currentThread().contextClassLoader
-                .getResourceAsStream("engines/$n") ?: continue
+            // PATCH 078: startup took ~10s because the old extractor read
+            // ~105MB of bytes out of the jar on EVERY launch just to compare
+            // sizes. Ask the entry's size from the jar metadata instead
+            // (no decompression) and only read the stream when the file is
+            // missing or actually differs.
+            val resUrl = Thread.currentThread().contextClassLoader
+                .getResource("engines/$n") ?: continue
+            val bundledSize = runCatching {
+                resUrl.openConnection().getContentLengthLong()
+            }.getOrDefault(-1L)
+            if (bundledSize >= 0 && dst.exists() && dst.length() == bundledSize) continue
+            val src = resUrl.openStream() ?: continue
             // PATCH 073f: a stale extracted binary used to shadow the bundled
             // one forever (the pre-egress urnet core choked on the new -egress
             // flag and the engine reported "urnet failed" while the fresh exe
