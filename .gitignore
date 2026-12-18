@@ -1,3 +1,6 @@
+﻿/engines/
+composeApp/pkg-resources/
+local.properties
 .gradle/
 .kotlin/
 build/
