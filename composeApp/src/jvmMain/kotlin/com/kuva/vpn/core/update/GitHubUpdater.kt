@@ -1,4 +1,4 @@
-package com.kuva.vpn.core.update
+﻿package com.kuva.vpn.core.update
 
 import android.content.Context
 import android.content.pm.PackageInstaller
@@ -17,7 +17,7 @@ import javax.inject.Singleton
 /**
  * In-app self-update from this project's GitHub Releases.
  *
- * Flow: query api.github.com/repos/kuva-project/kuva-vpn/releases/latest ->
+ * Flow: query api.github.com/repos/kuva-project/Kuva-Desktop/releases/latest ->
  * compare tag with the running BuildConfig.VERSION_NAME -> pick the APK asset
  * matching this device's primary ABI (fall back to universal) -> stream it to
  * cache -> hand it to the system PackageInstaller. The user then sees the
@@ -33,10 +33,10 @@ class GitHubUpdater @Inject constructor() {
 
     companion object {
         const val RELEASES_API =
-            "https://api.github.com/repos/kuva-project/kuva-vpn/releases/latest"
+            "https://api.github.com/repos/kuva-project/Kuva-Desktop/releases/latest"
         /** Human-facing releases page (browser intent target). */
         const val RELEASES_PAGE =
-            "https://github.com/kuva-project/kuva-vpn/releases/latest"
+            "https://github.com/kuva-project/Kuva-Desktop/releases/latest"
 
         /** Opens this app's Play Store page: market:// first (opens the Play
          *  app directly), https fallback. Dashboard banner action (patch 283). */
@@ -59,7 +59,7 @@ class GitHubUpdater @Inject constructor() {
             }
         }
 
-        /** Opens the GitHub releases page in the browser — the direct APK
+        /** Opens the GitHub releases page in the browser â€” the direct APK
          *  download target for users who installed outside Play. */
         fun openGitHubReleases(ctx: android.content.Context) {
             ctx.startActivity(
@@ -92,7 +92,7 @@ class GitHubUpdater @Inject constructor() {
         /** patch 289: dashboard banner action. Play-installed users go to
          *  their Play Store page; everyone else downloads the matching APK
          *  IN-APP (progress callback) and hands it to the system installer
-         *  — no browser. On any failure the GitHub releases page opens as
+         *  â€” no browser. On any failure the GitHub releases page opens as
          *  fallback, so the tap never dead-ends. */
         fun startBannerUpdate(
             ctx: android.content.Context,
@@ -260,7 +260,7 @@ class GitHubUpdater @Inject constructor() {
         }
 
     
-    /** DESKTOP: no in-place APK install — opens the releases page instead. */
+    /** DESKTOP: no in-place APK install â€” opens the releases page instead. */
     fun install(apk: File, ctx: Context) { openGitHubReleases(ctx) }
 
     /** Semantic-ish compare: "1.2.10" > "1.2.9". Non-numeric parts ignored. */
