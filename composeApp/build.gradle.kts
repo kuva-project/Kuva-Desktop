@@ -1,4 +1,4 @@
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+﻿import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
     kotlin("multiplatform") version "2.0.21"
@@ -7,10 +7,10 @@ plugins {
 }
 
 group = "com.kuva"
-version = "1.4.0"
+version = "1.4.1"
 
 kotlin {
-    // Windows (and Linux/macOS) run on the JVM â€” same UI code from commonMain
+    // Windows (and Linux/macOS) run on the JVM Ã¢â‚¬â€ same UI code from commonMain
     jvm()
 
     sourceSets {
@@ -47,7 +47,7 @@ compose.desktop {
     modules("java.sql", "jdk.unsupported")
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "KUVAVpn"
-            packageVersion = "1.4.0"
+            packageVersion = "1.4.1"
             windows {
                 iconFile.set(project.file("icons/kuva.ico"))
                 // PATCH 058: shortcuts always created on install (jpackage MSI

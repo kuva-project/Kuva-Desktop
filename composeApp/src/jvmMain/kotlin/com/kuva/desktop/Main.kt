@@ -44,7 +44,7 @@ fun main() = application {
         }
     }
     // build banner: proves which patches are actually applied in THIS run
-    println("[KUVA-DESKTOP] build 073 â€” free-config search rides the tunnel: SOCKS 10808 client when core is live (direct sources were firewalled), direct fallback kept")
+    println("[KUVA-DESKTOP] v1.4.1 (build 075) â€” free-config search rides the tunnel: SOCKS 10808 client when core is live (direct sources were firewalled), direct fallback kept")
     // 1) desktop data root: user-home/.kuva-vpn (files/cache/engines live here)
     val root = File(System.getProperty("user.home"), ".kuva-vpn")
     runCatching {
@@ -558,7 +558,7 @@ fun main() = application {
 
     Window(        onCloseRequest = { if (trayOk.value) windowHidden.value = true else exitApplication() },
         visible = !windowHidden.value,
-        title = "KUVA VPN",
+        title = "KUVA VPN v1.4.1",
         state = state,
         icon = windowIcon,
     ) {
@@ -577,7 +577,7 @@ fun main() = application {
                     // Window has no title accessor - Frame does
                     val mine = java.awt.Window.getWindows()
                         .filterIsInstance<java.awt.Frame>()
-                        .firstOrNull { it.isVisible && it.title == "KUVA VPN" }
+                        .firstOrNull { it.isVisible && it.title == "KUVA VPN v1.4.1" }
                     if (mine == null) {
                         Thread.sleep(200)
                     } else {
