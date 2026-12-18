@@ -1,5 +1,7 @@
 # KUVA VPN — Desktop
 
+**English | [فارسی](README.fa.md)**
+
 [![Version](https://img.shields.io/badge/version-1.4.1-blue)]()
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)]()
 [![License](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
@@ -69,15 +71,19 @@ Manual DI lives in `com/kuva/vpn/di/DesktopGraph.kt` (replaces Hilt on desktop).
 ## Credits & third-party components
 
 - [Xray-core](https://github.com/XTLS/Xray-core) — XTLS team
-- aether core (KUVA Swift), lyrebird, psiphon-tunnel-core
+- [Aether](https://github.com/nicepkg/aether) v2.5.0 (KUVA Swift core) — AGPL-3.0, with lyrebird & psiphon-tunnel-core
 - [URnetwork](https://github.com/bringyour) SDK
 - [tun2socks](https://github.com/eycorsican/go-tun2socks) · [wintun](https://www.wintun.net/)
 
-See the bundled `LICENSES/` files extracted next to each engine for their notices.
+Full license texts ship with the app (see `LICENSES/` next to each engine after
+self-extraction) and in `composeApp/src/jvmMain/resources/engines/swift/LICENSES/`.
 
 ## License
 
-This project is licensed under the [GNU GPL v3](LICENSE).
+This project is licensed under the [GNU GPL v3](LICENSE). The bundled third-party
+engines keep their own licenses (Xray: MPL-2.0 · Aether: AGPL-3.0 · wintun:
+GPL-2.0-style · URnetwork SDK: per its repository) — their notices are bundled
+verbatim alongside the binaries.
 
 ## Disclaimer
 
