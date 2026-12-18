@@ -750,13 +750,24 @@ private fun SearchRow(profile: Profile) {
         shape = MaterialTheme.shapes.medium,
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            // patch 418: DRAWN flag from the config's leading country code
+            // (Windows renders no flag emoji - 073w lesson); code = first two
+            // letters of the config name ("us USA 1-443...", "DE GER 4-...")
+            val rowFlagCc = com.kuva.vpn.ui.common.flagCcFor(profile, profile.name, profile.address)
             Column(Modifier.weight(1f)) {
-                Text(
-                    profile.name,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
-                )
+                // patch 422: flag INLINE where the leading country code used to be
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (rowFlagCc != null) {
+                        com.kuva.vpn.ui.common.FlagOrBadge(iso = rowFlagCc, width = 21.dp, height = 15.dp)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        com.kuva.vpn.ui.common.flagStripFor(profile.name, rowFlagCc),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     "${profile.protocol.name} • ${profile.displayAddress}",
@@ -1099,15 +1110,26 @@ fun ConfigRow(
     ) {
         // compact row: smaller padding (user request #2)
         Row(Modifier.height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // patch 418: DRAWN flag from the config's leading country code
+            // (Windows renders no flag emoji - 073w lesson); code = first two
+            // letters of the config name ("us USA 1-443...", "DE GER 4-...")
+            val rowFlagCc = com.kuva.vpn.ui.common.flagCcFor(profile, profile.name, profile.address)
             ProtocolRibbon(profile.protocol.name)
             Column(Modifier.weight(1f)) {
-                Text(
-                    profile.name,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                // patch 422: flag INLINE where the leading country code used to be
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (rowFlagCc != null) {
+                        com.kuva.vpn.ui.common.FlagOrBadge(iso = rowFlagCc, width = 21.dp, height = 15.dp)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        com.kuva.vpn.ui.common.flagStripFor(profile.name, rowFlagCc),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 4000),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (pinging) {
                         // patch 225: fixed 52.dp box keeps the ping column

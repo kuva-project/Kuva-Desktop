@@ -27,6 +27,8 @@ class DesktopTunManager @javax.inject.Inject constructor() {
 
     private var tunProcess: Process? = null
     private val addedHostRoutes = mutableListOf<String>()
+    /** PATCH 074c: Swift loop-prevention routes (dest to mask), undone on stop. */
+    private val addedSwiftRoutes = mutableListOf<Pair<String, String>>()
     private var mainGateway: String? = null
     // PATCH 053-c: DNS of the physical adapter is saved and swapped to
     // tunnel-safe resolvers while TUN is up (ISP DNS poisons blocked
@@ -158,6 +160,42 @@ class DesktopTunManager @javax.inject.Inject constructor() {
         plannedDevice = device; plannedIp = ip
         return device to ip
     }
+    // PATCH 074f: psiphon-reverse carrier rescue - in reverse mode the
+    // meek carrier dials ARBITRARY CDN fronts (not loopback, not the WARP
+    // ranges); when the /1 routes grab everything those sockets loop into
+    // the TUN (meek -> TUN -> xray -> relay -> aether -> meek again) and
+    // the whole aether process dies seconds after "socks5 listening"
+    // (observed 2026-12-16 in-app; the same command was green in spike
+    // with no TUN). Host-route the carrier's ESTABLISHED remote IPs via
+    // the gateway, before the /1 rows and every 3s in the monitor.
+    private fun carrierIps(ctx: Context): List<String> = try {
+        val (rc, out) = ps(
+            "(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | " +
+            "Where-Object { \$_.OwningProcess -in (Get-Process 'psiphon-tunnel-core','lyrebird' -ErrorAction SilentlyContinue).Id -and " +
+            "\$_.RemoteAddress -notmatch '^(127\\.|::1|0\\.0\\.0\\.0$|::)' } | " +
+            "Select-Object -ExpandProperty RemoteAddress -Unique) -join [Environment]::NewLine")
+        if (rc != 0) emptyList()
+        else out.lines().map { it.trim() }
+            .filter { it.matches(Regex("^[0-9.]+$")) && !it.startsWith("127.") && it != "0.0.0.0" }
+            .distinct()
+    } catch (_: Exception) { emptyList() }
+
+    private fun addCarrierRoutes(ctx: Context, gw: String) {
+        val ips = carrierIps(ctx)
+        if (ips.isEmpty()) return
+        synchronized(addedHostRoutes) {
+            for (ip in ips) {
+                if (ip in addedHostRoutes) continue
+                val (rc, o) = run(baseRoutePub(ip, gw))
+                if (rc == 0) { addedHostRoutes.add(ip); log(ctx, "carrier host route $ip -> $gw (no-if)") }
+                else log(ctx, "carrier host route $ip FAILED: $o")
+            }
+        }
+    }
+    /** gateway-only host route (053-j proven manual form), shared shapes */
+    private fun baseRoutePub(dest: String, gwAddr: String): List<String> =
+        mutableListOf("route", "add", dest, "mask", "255.255.255.255", gwAddr, "metric", "1")
+
     private fun swapDnsToTunnel(ctx: Context) {
         val ip = mainInterfaceIp() ?: run { log(ctx, "DNS swap skipped: no main interface"); return }
         // PATCH 062: alias lookup + DNS save + DNS set + IPv6 disable were
@@ -213,7 +251,7 @@ class DesktopTunManager @javax.inject.Inject constructor() {
         }
     }
 
-    fun start(ctx: Context, profile: Profile): Boolean {
+    fun start(ctx: Context, profile: Profile, swiftRoutes: Boolean = false, psiphonCarrier: Boolean = false): Boolean {
         if (tunActive) return true
         // PATCH 053-t: a killed session (app closed without disconnect, crash,
         // reboot-less kill) leaves /1 routes pointing into a DEAD TUN -> total
@@ -318,6 +356,26 @@ class DesktopTunManager @javax.inject.Inject constructor() {
             if (row != null) log(ctx, "host row: ${row.joinToString(" ")}")
         }
 
+        // PATCH 074c: Swift engine loop prevention - the Aether core dials
+        // the Cloudflare WARP edges and API DIRECTLY; route them out via
+        // the gateway BEFORE the /1 split routes grab everything, or
+        // aether's probes and its live tunnel loop into the TUN (spike
+        // 2026-12-16 T3: zero scan candidates under the tunnel).
+        val swiftRouteTargets = if (swiftRoutes) listOf(
+            "162.159.192.0" to "255.255.248.0",  // MASQUE/WG edges 162.159.192-199
+            "188.114.96.0" to "255.255.252.0",   // WG edges 188.114.96-99
+            "162.159.136.0" to "255.255.255.0",  // WARP API (api.devices)
+        ) else emptyList()
+        for ((dest, mask) in swiftRouteTargets) {
+            val (src_rc, src_o) = run(baseRoute(dest, mask, gw))
+            if (src_rc == 0) {
+                synchronized(addedSwiftRoutes) { addedSwiftRoutes.add(dest to mask) }
+                log(ctx, "swift route $dest/$mask -> $gw (no-if)")
+            } else log(ctx, "swift route $dest FAILED: $src_o")
+        }
+        // PATCH 074f: carrier rescue BEFORE the /1 grab (see carrierIps).
+        if (psiphonCarrier) addCarrierRoutes(ctx, gw)
+
         // 4) the /1 split routes grab the whole internet
         // PATCH 053-d: try (a) gateway+IF, then (b) gateway only â€” the exact
         // manual form proven on this machine ("route add ... 198.18.0.1" with
@@ -365,6 +423,7 @@ class DesktopTunManager @javax.inject.Inject constructor() {
                 try { Thread.sleep(3000) } catch (_: InterruptedException) { return@Thread }
                 if (!tunActive) break
                 val g = mainGateway ?: continue
+                if (psiphonCarrier) addCarrierRoutes(ctx, g)   // PATCH 074f: rotated CDN fronts
                 for (ip in resolveServerIps(serverHost)) {
                     if (!tunActive) break
                     if (ip.startsWith("127.")) continue   // PATCH 073h: never route loopback
@@ -411,6 +470,8 @@ class DesktopTunManager @javax.inject.Inject constructor() {
                 run(listOf("route", "delete", "128.0.0.0", "mask", "128.0.0.0"))
                 for (ip in addedHostRoutes.toList())
                     run(listOf("route", "delete", ip, "mask", "255.255.255.255"))
+                for ((d, m) in addedSwiftRoutes.toList())
+                    run(listOf("route", "delete", d, "mask", m))
                 run(listOf("taskkill", "/F", "/IM", "tun2socks.exe"))
                 // PATCH 053-u: the live core is also our child; without this
                 // it leaks after a hard app close (observed: xray.exe alive,
@@ -442,6 +503,11 @@ class DesktopTunManager @javax.inject.Inject constructor() {
             run(listOf("route", "delete", ip, "mask", "255.255.255.255"))
         }
         addedHostRoutes.clear()
+        // PATCH 074c: undo the Swift WARP-range routes
+        for ((d, m) in addedSwiftRoutes) {
+            run(listOf("route", "delete", d, "mask", m))
+        }
+        synchronized(addedSwiftRoutes) { addedSwiftRoutes.clear() }
         tunProcess?.destroyForcibly(); tunProcess = null
         tunActive = false
         restoreDns(ctx)

@@ -1,4 +1,4 @@
-﻿package com.kuva.vpn.ui.settings
+package com.kuva.vpn.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -94,7 +94,18 @@ class SettingsViewModel @Inject constructor(
             else -> Unit
         }
     }
-    fun setSwiftScan(b: Boolean) = viewModelScope.launch { repo.setSwiftScan(b) }
+    // 074u: aether scan mode (replaces the decorative route-scan switch);
+    // a live swift session restarts so the new --scan applies right away
+    fun setSwiftScanMode(mode: String) = viewModelScope.launch {
+        if (repo.settings.first().swiftScanMode == mode) return@launch
+        repo.setSwiftScanMode(mode)
+        val st = connRepo.state.value
+        if (st is ConnectionState.Connected || st is ConnectionState.SwiftConnecting) {
+            vpnControl.requestStop(context)
+            kotlinx.coroutines.delay(1200)
+            vpnControl.requestStart(context)
+        }
+    }
     fun setShowNotifSpeed(b: Boolean) = viewModelScope.launch { repo.setShowNotifSpeed(b) }
     fun setSwiftH3(b: Boolean) = viewModelScope.launch { repo.setSwiftH3(b) }
     fun setSwiftPsiphon(b: Boolean) = viewModelScope.launch { repo.setSwiftPsiphon(b) }
@@ -115,8 +126,45 @@ class SettingsViewModel @Inject constructor(
         }
     }
     fun setSwiftFragment(b: Boolean) = viewModelScope.launch { repo.setSwiftFragment(b) }
-    fun setSwiftNoize(b: Boolean) = viewModelScope.launch { repo.setSwiftNoize(b) }
-    fun setSwiftSni(v: String) = viewModelScope.launch { repo.setSwiftSni(v) }
+    // 074v: real noize profile picker; a live swift session restarts so
+    // the new --noize applies right away
+    fun setSwiftNoizeMode(mode: String) = viewModelScope.launch {
+        if (repo.settings.first().swiftNoizeMode == mode) return@launch
+        repo.setSwiftNoizeMode(mode)
+        val st = connRepo.state.value
+        if (st is ConnectionState.Connected || st is ConnectionState.SwiftConnecting) {
+            vpnControl.requestStop(context)
+            kotlinx.coroutines.delay(1200)
+            vpnControl.requestStart(context)
+        }
+    }
+    // 074w: an SNI change needs a fresh handshake; a live swift session
+    // restarts so the new name applies right away
+    fun setSwiftSni(v: String) = viewModelScope.launch {
+        if (repo.settings.first().swiftSni == v) return@launch
+        repo.setSwiftSniAndRemember(v)
+        val st = connRepo.state.value
+        if (st is ConnectionState.Connected || st is ConnectionState.SwiftConnecting) {
+            vpnControl.requestStop(context)
+            kotlinx.coroutines.delay(1200)
+            vpnControl.requestStart(context)
+        }
+    }
+
+    // 074x2: delete a remembered custom SNI; restart a live session only if
+    // the deleted name was the active one (it just fell back to default)
+    fun removeSwiftSniCustom(v: String) = viewModelScope.launch {
+        val wasActive = repo.settings.first().swiftSni == v
+        repo.removeSwiftSniCustom(v)
+        if (wasActive) {
+            val st = connRepo.state.value
+            if (st is ConnectionState.Connected || st is ConnectionState.SwiftConnecting) {
+                vpnControl.requestStop(context)
+                kotlinx.coroutines.delay(1200)
+                vpnControl.requestStart(context)
+            }
+        }
+    }
     // patch 357: wireguard persistent keepalive (wg + gool only)
     fun setSwiftKeepalive(sec: Int) = viewModelScope.launch { repo.setSwiftKeepalive(sec) }
 
@@ -269,7 +317,7 @@ class SettingsViewModel @Inject constructor(
     /** Opens MIUI PowerKeeper's per-app battery screen DIRECTLY, with the
      *  target package passed as the extra PowerKeeper expects â€” bypassing the
      *  stock action whose rerouted intent loses the package URI. The user
-     *  then picks "Ø¨Ø¯ÙˆÙ† Ù…Ø­Ø¯ÙˆØ¯ÛŒØª" and it sticks. */
+     *  then picks "بدون محدودیت" and it sticks. */
     fun openMiuiBatterySettings() {
         val ok = runCatching {
             val intent = android.content.Intent().setClassName(
