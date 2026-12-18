@@ -119,6 +119,8 @@ class KuvaVpnService @Inject constructor(
                 bypassLan = s.bypassLan,
                 bypassIran = s.bypassIran,
                 logDir = File(android.content.DesktopCtx.cache, "logs").absolutePath,
+                // PATCH 086: break the direct-egress loop under TUN
+                directBindIp = if (s.desktopTun) lanBindIp().ifEmpty { null } else null,
             ),
         )
         com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), "config prepared")
@@ -267,6 +269,8 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
                 bypassIran = s.bypassIran,
                 logDir = File(android.content.DesktopCtx.cache, "logs").absolutePath,
                 relaySocksPort = relayPort,
+                // PATCH 086: break the direct-egress loop under TUN
+                directBindIp = if (s.desktopTun) lanBindIp().ifEmpty { null } else null,
             ),
         )
         com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), "config prepared (relay->urnet)")
@@ -525,6 +529,8 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
                 bypassIran = s.bypassIran,
                 logDir = File(android.content.DesktopCtx.cache, "logs").absolutePath,
                 relaySocksPort = relayPort,
+                // PATCH 086: break the direct-egress loop under TUN
+                directBindIp = if (s.desktopTun) lanBindIp().ifEmpty { null } else null,
             ),
         )
         com.kuva.vpn.core.engine.CoreLogStore.append(android.content.Context(), "config prepared (relay->swift)")
@@ -657,6 +663,22 @@ dnsServers = listOf(if (s.dnsProvider == "custom" && s.customDns.isNotBlank()) s
                 }
             }
         }
+    }
+
+    // PATCH 086: physical LAN IPv4 for the direct outbound's sendThrough.
+    // Excludes loopback and the KuvaTun adapter; site-local (192.168/10.x)
+    // only. Empty when nothing suitable is found (proxy-only mode).
+    private fun lanBindIp(): String {
+        return runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces().asSequence()
+                .filter { it.isUp && !it.isLoopback }
+                .filterNot { it.name.contains("KuvaTun", true) ||
+                    it.displayName?.contains("KuvaTun", true) == true ||
+                    it.displayName?.contains("wintun", true) == true }
+                .flatMap { it.inetAddresses.asSequence() }
+                .firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }
+                ?.hostAddress
+        }.getOrNull() ?: ""
     }
 
     private fun stopCounterProxy() {

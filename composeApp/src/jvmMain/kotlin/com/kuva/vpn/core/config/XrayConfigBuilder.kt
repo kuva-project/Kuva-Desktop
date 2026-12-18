@@ -36,6 +36,12 @@ object XrayConfigBuilder {
         // foreign exit IPs, and it saves tunnel traffic). Needs the bundled
         // geoip.dat / geosite.dat in the core asset dir.
         val bypassIran: Boolean = true,
+        // PATCH 086: when TUN is up, the direct outbound's own egress
+        // traffic followed the /1 routes back INTO the tunnel (loop -
+        // geoip:ir->direct was a dead letter). Binding direct egress to
+        // the physical LAN IP (sendThrough) breaks the loop - same lesson
+        // as 073d (urnet SetEgressInterfaceIndex).
+        val directBindIp: String? = null,
         // DESKTOP: gRPC stats endpoint (loopback) â€” the desktop tunnel has no
         // kernel tunnel counters, live up/down is polled from here.
         val statsApiPort: Int = 0,
@@ -162,7 +168,7 @@ object XrayConfigBuilder {
         }
         obs.put(buildOutbound(profile))
         obs.put(blockedOutbound())
-        obs.put(directOutbound())
+        obs.put(directOutbound(opts.directBindIp))
         // built-in resolver: answers plaintext DNS queries (routed below)
         obs.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
         root.put("outbounds", obs)
@@ -233,12 +239,34 @@ object XrayConfigBuilder {
                     "127.0.0.0/8", "169.254.0.0/16", "::1/128", "fe80::/10")))
                 .put("outboundTag", "direct"))
         }
-        // Iranian sites & IPs -> DIRECT (v2rayNG/v2Box "bypass Iran" parity).
-        // BEFORE the proxy rules so they win; domains match via TUN sniffing.
+        // PATCH 087: Iranian IPs -> DIRECT only (IP-based, no domain rule).
+        // The old "ext:geosite.dat:CATEGORY-IR" domain rule sent EVERY .ir
+        // domain direct even when the site actually lives on foreign CDNs
+        // (ceramara.co.ir on Cloudflare) - those then hit the Iranian DPI
+        // which resets Chrome's ECH handshakes (ERR_CONNECTION_RESET while
+        // curl was green). IP-only matching keeps banks/gov on direct (their
+        // resolved IPs are Iranian, e.g. 185.143.x ArvanCloud) while CDN-
+        // hosted .ir domains ride the tunnel and escape the DPI.
+        // PATCH 088: user-curated always-direct domains, independent of
+        // bypassIran. Hoosha.ai serves its panel from inside Iran; sending it
+        // through the foreign exit breaks the site (and login). "domain:"
+        // matches the apex and every subdomain.
+        rules.put(JSONObject()
+            .put("type", "field")
+            .put("domain", JSONArray(listOf("domain:hoosha.ai")))
+            .put("outboundTag", "direct"))
         if (opts.bypassIran) {
+            // PATCH 089: literal CIDRs for Iranian CDNs MISSING from the
+            // bundled geoip.dat (it predates them). hoosha.ai sits on Sotoon
+            // CDN 185.166.104.0/24 (allocated 2024-11, Hezardastan) - the
+            // stale geoip:IR never matched, so the site rode the tunnel and
+            // got blocked at its own edge ("VPN provider blocked"). Keep
+            // appending new ranges here as sites appear; domain rules are
+            // unreliable on TUN because sniffing hands routing raw IPs.
             rules.put(JSONObject()
                 .put("type", "field")
-                .put("domain", JSONArray(listOf("ext:geosite.dat:CATEGORY-IR")))
+                .put("ip", JSONArray(listOf(
+                    "185.166.104.0/22", "194.34.160.0/22")))
                 .put("outboundTag", "direct"))
             rules.put(JSONObject()
                 .put("type", "field")
@@ -550,9 +578,15 @@ if (opts.relaySocksPort > 0) {
         .put("protocol", "blackhole").put("tag", "block")
         .put("settings", JSONObject().put("response", JSONObject().put("type", "http")))
 
-    private fun directOutbound(): JSONObject = JSONObject()
-        .put("protocol", "freedom").put("tag", "direct")
-        .put("settings", JSONObject())
+    private fun directOutbound(bindIp: String?): JSONObject {
+        val ob = JSONObject()
+            .put("protocol", "freedom").put("tag", "direct")
+            .put("settings", JSONObject())
+        // PATCH 086: bind direct egress to the physical adapter so the
+        // /1 split rows never capture it back into the tunnel
+        if (!bindIp.isNullOrBlank()) ob.put("sendThrough", bindIp)
+        return ob
+    }
 
     private fun networkName(t: Profile.Transport): String = when (t) {
         Profile.Transport.HTTP -> "http"
