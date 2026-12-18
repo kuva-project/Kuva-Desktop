@@ -28,7 +28,40 @@ private fun isAdminNow(): Boolean = runCatching {
     p.waitFor() == 0 && p.inputStream.bufferedReader().readText().trim().contains("True")
 }.getOrDefault(false)
 
+val KUVA_T0 = System.currentTimeMillis()
+fun kuvaTick(label: String) = println("[KUVA-BOOT] +" + (System.currentTimeMillis() - KUVA_T0) + "ms " + label)
+
 fun main() = application {
+    // PATCH 081b: renderer selector - diag ruled out fonts (warm-up 12ms)
+    // AND dashboard (bare no-text frame still blocked ~10s), leaving GPU
+    // init in skiko's first frame as the prime suspect. KUVA_RENDER env
+    // switches the backend: software | opengl | direct3d (default auto)
+    val renderMode = System.getenv("KUVA_RENDER")
+    if (!renderMode.isNullOrBlank()) {
+        System.setProperty("skiko.renderMode", renderMode)
+        println("[KUVA-BOOT] skiko.renderMode = $renderMode (forced)")
+    }
+    kuvaTick("main entered")
+    // PATCH 081-warm: pre-warm the Skia font pipeline OFF the UI thread.
+    // Diag proved the ~11s boot block happens even with a bare frame - it
+    // is the first TEXT draw forcing a full system-font fallback scan
+    // (1134 installed fonts). Warming here moves that scan off the
+    // critical path so the window appears immediately.
+    Thread {
+        val t0 = System.currentTimeMillis()
+        runCatching {
+            val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(64, 64)
+            val typeface = org.jetbrains.skia.FontMgr.default
+                .matchFamilyStyle(null, org.jetbrains.skia.FontStyle.NORMAL)
+            val font = org.jetbrains.skia.Font(typeface, 14f)
+            val paint = org.jetbrains.skia.Paint()
+            // Persian + Latin + digits: forces the Arabic-script fallback
+            // scan too, not just the default family
+            surface.canvas.drawString("KUVA VPN سلام 123", 4f, 24f, font, paint)
+            surface.flush()
+        }
+        println("[KUVA-BOOT] font warm-up done in " + (System.currentTimeMillis() - t0) + "ms")
+    }.apply { isDaemon = true; start() }
     // PATCH 056: unelevated start -> self-relaunch elevated (one UAC prompt),
     // then exit. Admin starts pass straight through; dev runs (java) skip.
     val admin = runCatching { isAdminNow() }.getOrDefault(false)
@@ -44,6 +77,7 @@ fun main() = application {
         }
     }
     // build banner: proves which patches are actually applied in THIS run
+    kuvaTick("admin check done")
     println("[KUVA-DESKTOP] v1.4.1 (build 075) â€” free-config search rides the tunnel: SOCKS 10808 client when core is live (direct sources were firewalled), direct fallback kept")
     // 1) desktop data root: user-home/.kuva-vpn (files/cache/engines live here)
     val root = File(System.getProperty("user.home"), ".kuva-vpn")
@@ -85,6 +119,7 @@ fun main() = application {
         val w = File(engRoot, "tun/wintun.dll")
         val wDst = File(engRoot, "xray/wintun.dll")
         if (w.exists() && !wDst.exists()) runCatching { w.copyTo(wDst, overwrite = true) }    }
+    kuvaTick("engines extracted")
     android.content.DesktopCtx.init(
         rootDir = root,
         cacheDir = File(root, "cache"),
@@ -96,6 +131,7 @@ fun main() = application {
 
     // PATCH 074l: default width 600dp; a 440dp FLOOR is enforced below
     // via AWT minimumSize so the user can never shrink the window smaller
+    kuvaTick("app ctx init done")
     val state = rememberWindowState(width = 600.dp, height = 760.dp)
 
     // taskbar + title-bar icon: SAME logo, but Windows downsamples the 528px
@@ -138,13 +174,19 @@ fun main() = application {
     val windowHidden = remember { androidx.compose.runtime.mutableStateOf(false) }
     val trayOk = remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        kuvaTick("tray: effect STARTED")
         runCatching {
+            kuvaTick("tray: before isSupported")
             if (!java.awt.SystemTray.isSupported()) return@LaunchedEffect
+            kuvaTick("tray: isSupported ok")
             val bytes = com.kuva.vpn.KuvaDrawables.stream("ic_taskbar_256")?.readBytes()
                 ?: com.kuva.vpn.KuvaDrawables.stream("logo_main")?.readBytes()
                 ?: return@LaunchedEffect
+            kuvaTick("tray: bytes read (" + bytes.size + "b)")
             val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
                 ?: return@LaunchedEffect
+            kuvaTick("tray: ImageIO decoded")
+            kuvaTick("tray: icon decoded")
             val appCtx = com.kuva.vpn.KuvaApplication.instance!!
             fun toggleNow() {
                 runCatching { com.kuva.vpn.core.control.TrayBridge.control?.toggle(appCtx) }
@@ -164,14 +206,25 @@ fun main() = application {
             // and its SUBMENUS never render. A 0x0 undecorated UTILITY frame
             // is the standard tray anchor: visible to Swing, invisible to
             // the user, no taskbar button.
+            // PATCH 083: the anchor MUST be created + realized ON THE EDT.
+            // With the 082 fast boot the tray effect now runs BEFORE the
+            // first frame - creating the JFrame off-EDT raced the AWT peer
+            // and popup.show() crashed with IllegalComponentStateException
+            // ("must be showing on the screen") -> dead tray menu.
+            // PATCH 083c: we are ALREADY on the AWT EDT here (Compose
+            // Desktop's main dispatcher == EDT), so create the frame
+            // directly - invokeAndWait from the EDT itself throws and the
+            // surrounding runCatching swallowed the WHOLE tray (no icon,
+            // X killed the app because trayOk stayed false).
             val anchor = javax.swing.JFrame()
             anchor.isUndecorated = true
             anchor.type = java.awt.Window.Type.UTILITY
-            // 429o: 1x1, NOT 0x0 - zero-size windows are never mapped by the
-            // OS, so getLocationOnScreen() stays at the creation point FOREVER
-            // and popup.show() kept landing the menu in the corner
+            // 429o: 1x1, NOT 0x0 - zero-size windows are never mapped by
+            // the OS, so getLocationOnScreen() stays at the creation
+            // point FOREVER and popup.show() landed the menu in a corner
             anchor.setSize(1, 1)
             anchor.isVisible = true
+            kuvaTick("tray: anchor window up")
             // 429v: the REAL alignment lever - WindowsMenuItemUI ignores
             // per-item borders and uses the UIManager margin defaults, so
             // every row's text/arrow inset comes from here; setting it once
@@ -353,6 +406,7 @@ fun main() = application {
                 exitApplication()
             }
             popup.add(quit)
+            kuvaTick("tray: menu built")
 
             unify(popup)
             // 429final3: setUI(BasicMenuItemUI) RE-INSTALLS hover listeners on
@@ -372,6 +426,7 @@ fun main() = application {
             stripHover(hdrName)
             stripHover(hdrEngine)
             stripHover(hdrState)
+            kuvaTick("tray: ui unified")
             // 429v: 10% bigger, REVERTED to the original glyph - the tight
             // alpha-trim looked bad (ate soft edges), so instead crop a small
             // UNIFORM margin (4.5% per side) from the 256px source: same
@@ -384,6 +439,7 @@ fun main() = application {
                 val g = src.createGraphics(); g.drawImage(img, 0, 0, null); g.dispose()
                 src.getSubimage(c, c, w - 2 * c, h - 2 * c)
             }.getOrDefault(img)
+            kuvaTick("tray: icon made")
             val ti = java.awt.TrayIcon(trayImg, "KUVA VPN")
             ti.isImageAutoSize = true
             // right-click shows the Swing menu at the cursor; left-click opens
@@ -391,8 +447,22 @@ fun main() = application {
                 // 429m: handle ONLY mousePressed - handling release too ran
                 // the show twice per click
                 override fun mousePressed(e: java.awt.event.MouseEvent) { maybe(e) }
+                // PATCH 083e: plain Kotlin retry counter (JFrame has NO
+                // client properties - that is a JComponent API; the last
+                // two attempts guessed Swing APIs and broke the build).
+                // With fast boot the anchor peer may not be mapped when the
+                // first right-click arrives: re-queue up to ~2s, then show.
+                val retry = intArrayOf(0)
                 fun maybe(e: java.awt.event.MouseEvent) {
                     if (javax.swing.SwingUtilities.isRightMouseButton(e)) {
+                        if (!anchor.isShowing && retry[0] < 20) {
+                            retry[0]++
+                            javax.swing.SwingUtilities.invokeLater {
+                                runCatching { maybe(e) }
+                            }
+                            return
+                        }
+                        retry[0] = 0
                         if (popup.isVisible) popup.setVisible(false)
                         javax.swing.SwingUtilities.invokeLater {
                             // 429z: the 6px left inset shrank the menu
@@ -558,10 +628,14 @@ fun main() = application {
                 " (if false, open the dashboard once - the ViewModel feeds the bridge)")
             val t2 = javax.swing.Timer(2000) { refresh() }
             t2.isRepeats = true
+            kuvaTick("tray: pre-refresh")
             refresh()
+            kuvaTick("tray: first refresh done")
             java.awt.SystemTray.getSystemTray().add(ti)
+            kuvaTick("tray: SystemTray.add done")
             iconRef[0] = ti
             t2.start()
+            kuvaTick("tray setup done")
             trayOk.value = true
         }
     }
@@ -578,24 +652,38 @@ fun main() = application {
         // composable reads hoisted OUT of the effect).
         val density = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.LaunchedEffect(Unit) {
-            runCatching {
-                val minW = (440 * density.density).toInt()
-                val minH = (600 * density.density).toInt()
-                var deadline = 50   // 50 x 200ms = 10s max wait
-                while (deadline > 0) {
-                    deadline--
-                    // Window has no title accessor - Frame does
-                    val mine = java.awt.Window.getWindows()
-                        .filterIsInstance<java.awt.Frame>()
-                        .firstOrNull { it.isVisible && it.title == "KUVA VPN v1.4.1" }
-                    if (mine == null) {
-                        Thread.sleep(200)
-                    } else {
-                        mine.minimumSize = java.awt.Dimension(minW, minH)
-                        deadline = 0
+            // PATCH 082: THE 10-SECOND BOOT BLOCK, FOUND. This loop ran ON
+            // the main dispatcher and Thread.sleep(200) blocked every other
+            // main-coroutine (tray effect, heartbeats). Worse: the window
+            // peer only becomes visible AFTER the first frame renders, and
+            // the first frame could not render while this slept - so
+            // `mine` never turned visible and the loop ALWAYS burned its
+            // full 50 x 200ms = 10s deadline. (Diag: identical ~10.2s block
+            // with bare no-text frame, software AND opengl renderers.)
+            // Fix: poll on a daemon thread, apply minimumSize on the EDT.
+            Thread {
+                runCatching {
+                    val minW = (440 * density.density).toInt()
+                    val minH = (600 * density.density).toInt()
+                    var deadline = 50   // 50 x 200ms = 10s max wait
+                    while (deadline > 0) {
+                        deadline--
+                        // Window has no title accessor - Frame does
+                        val mine = java.awt.Window.getWindows()
+                            .filterIsInstance<java.awt.Frame>()
+                            .firstOrNull { it.isVisible && it.title == "KUVA VPN v1.4.1" }
+                        if (mine == null) {
+                            Thread.sleep(200)
+                        } else {
+                            javax.swing.SwingUtilities.invokeLater {
+                                runCatching { mine.minimumSize = java.awt.Dimension(minW, minH) }
+                            }
+                            kuvaTick("min-size clamped")
+                            deadline = 0
+                        }
                     }
                 }
-            }
+            }.apply { isDaemon = true; start() }
         }
         // DESKTOP: the Android code casts LocalContext.current.applicationContext
         // -> KuvaApplication (update banner). The shim's LocalContext has a plain
@@ -603,13 +691,41 @@ fun main() = application {
         CompositionLocalProvider(
             androidx.compose.ui.platform.LocalContext provides com.kuva.vpn.KuvaApplication.instance,
         ) {
+            kuvaTick("window composing")
             com.kuva.vpn.ui.theme.KUVAVpnTheme {
                 androidx.compose.material3.Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF0A261A),
                 ) {
                     LaunchedEngineLink(root)
-                    com.kuva.vpn.ui.navigation.KuvaNavHost()
+                    kuvaTick("nav host start")
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        // 080diag: frame heartbeat - when does the UI thread
+                        // become idle enough to run this coroutine?
+                        var n = 0
+                        while (n < 40) {
+                            kotlinx.coroutines.delay(500)
+                            n++
+                            kuvaTick("heartbeat t+" + (n * 500) + "ms")
+                        }
+                    }
+                    if (System.getenv("KUVA_BOOT_TEST") == "2") {
+                        // 080diag2: NO text at all - isolates font pipeline
+                        // from GPU/renderer init
+                        kuvaTick("BOOT-TEST no-text frame")
+                        androidx.compose.material3.Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = Color(0xFF0A261A),
+                        ) {}
+                    } else if (System.getenv("KUVA_BOOT_TEST") == "1") {
+                        // 080diag A/B: bare frame - no dashboard at all
+                        kuvaTick("BOOT-TEST bare frame")
+                        androidx.compose.material3.Text(
+                            "BOOT TEST - bare frame",
+                            color = androidx.compose.ui.graphics.Color.White)
+                    } else {
+                        com.kuva.vpn.ui.navigation.KuvaNavHost()
+                    }
                 }
             }
         }
