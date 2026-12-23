@@ -1,0 +1,27 @@
+device_id = "7e2bcff4-4d24-4901-bb1d-a5bdaf95c3ab"
+access_token = "2dc4366f-d336-449e-b92c-02743d842e66"
+cert_pem = """
+-----BEGIN CERTIFICATE-----
+MIHsMIGToAMCAQICAQAwCgYIKoZIzj0EAwIwADAeFw0yNjEyMTYxMDUxMTdaFw0y
+NzEyMTYxMDUxMTdaMAAwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQoQRbYALZi
+cRMJeNNvL3a25PgLtH56SIWkOWnQDg+G2fswqMmbm2v0E9Dredh/T3lVHc0sqC7T
+U0evFaPwJA+eMAoGCCqGSM49BAMCA0gAMEUCIQCX04EzIMucx0dzNpC1SKwkbtHn
+/zDLsSITeWFEpOgUDAIgYRFE5lIhQOymv6ugYR07Kk2dy5g/XZugKoFekifJBe0=
+-----END CERTIFICATE-----
+"""
+key_pem = """
+-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgE58cfG5KpBSLXET+
+794+tMnVcet7Tgm3tr3ujCSY8pWhRANCAAQoQRbYALZicRMJeNNvL3a25PgLtH56
+SIWkOWnQDg+G2fswqMmbm2v0E9Dredh/T3lVHc0sqC7TU0evFaPwJA+e
+-----END PRIVATE KEY-----
+"""
+cert_issued_at = 1797418279
+ipv4 = "172.16.0.2"
+ipv6 = "2606:4700:110:84dd:adfd:3bd5:8029:7061"
+wg_private_key = "mHunzVU67NufKFQloUhbn5Np+I5uFMgsypD/LplgRXA="
+wg_peer_public_key = "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo="
+client_id = "vVG8"
+organization = ""
+gateway_proxy = "172.16.0.1:2480"
+assigned_endpoint = "162.159.192.8"

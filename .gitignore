@@ -1,31 +1,14 @@
 .gradle/
+.kotlin/
 build/
-app/build/
-*/build/
-local.properties
-.idea/
-*.iml
-captures/
-.externalNativeBuild/
-.cxx/
-
-# logs & temp
-*_log*.txt
-*.log
-kuva_logcat.txt
-
-# nested copies / local machine junk
-Users/
-Kuva/
-Kuva-Desktop/
-kuva-repo/
-urnet/
-jdk-*/
-OpenJDK*.zip
-platform-tools*.zip
+composeApp/build/
 *.zip
+*.log
+build_log.txt
+engines/xray/*.exe
 
-# secrets
-*.keystore
-*.jks
-keystore.properties
+Users/
+kuva_logcat*.txt
+mapping-*.txt
+jdk-*/
+diag-*.ps1
