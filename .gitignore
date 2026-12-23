@@ -12,3 +12,12 @@ kuva_logcat*.txt
 mapping-*.txt
 jdk-*/
 diag-*.ps1
+local.properties
+/diag.txt
+/patch-09*/
+/snippets/
+/rel_aab_log.txt
+/release_log.txt
+/strings.xml
+push-fix.ps1
+clean-repo.ps1
