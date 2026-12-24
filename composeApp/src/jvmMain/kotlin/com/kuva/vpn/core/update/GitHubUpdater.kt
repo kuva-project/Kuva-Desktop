@@ -1,4 +1,4 @@
-﻿package com.kuva.vpn.core.update
+package com.kuva.vpn.core.update
 
 import android.content.Context
 import android.content.pm.PackageInstaller
@@ -171,12 +171,13 @@ class GitHubUpdater @Inject constructor() {
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             val name = a.optString("name")
-            if (!name.endsWith(".apk")) continue
+            if (!name.endsWith(".apk") && !name.endsWith(".exe") && !name.endsWith(".msi")) continue // 099: desktop installers too
             val url = a.optString("browser_download_url")
             val size = a.optLong("size", 0L)
             val t = Triple(name, url, size)
             if (name.contains(abi)) return t
             if (name.contains("universal") && fallback == null) fallback = t
+            if (fallback == null) fallback = t // 099: any installer asset fallback (desktop exe/msi)
         }
         return fallback
     }
