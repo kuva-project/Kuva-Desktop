@@ -1,5 +1,0 @@
-﻿Starting a Gradle Daemon, 3 stopped Daemons could not be reused, use --status for details
-> Task :app:clean
-
-BUILD SUCCESSFUL in 31s
-1 actionable task: 1 executed
